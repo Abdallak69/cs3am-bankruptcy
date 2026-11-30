@@ -65,3 +65,12 @@ mlp:
     dropout: [0.1, 0.3, 0.5]
     learning_rate: [0.0001, 0.0003, 0.001]
     weight_decay: [0.00001, 0.001]
+
+# SHAP on training rows only (plan Section 4). The background rows and the
+# explained rows are disjoint samples of the training rows, drawn with the
+# nominated seed. max_evals is the model evaluations per explained row:
+# 1290 // (2 * 64 + 1) = 10 forward and backward passes over the 64 ratios.
+shap:
+  n_background: 100
+  n_explain: 500
+  max_evals: 1290
