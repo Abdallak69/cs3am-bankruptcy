@@ -11,6 +11,8 @@ paths:
   # {scorer} is one of the five scorer names in src/evaluate.py.
   oof_predictions_pattern: results/oof/{stem}_{scorer}.csv
   metrics_dir: results/metrics
+  # Final fitted baselines, saved with joblib as {stem}_{scorer}.joblib.
+  models_dir: results/models
 
 # Published UCI counts for each raw file, before duplicate removal. load.py
 # refuses a file that does not match.
