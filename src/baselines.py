@@ -14,15 +14,21 @@ transformer, which takes and returns a DataFrame with its column names, keeps
 the five Altman inputs and does not standardise. In each fold a new one is
 fitted on the fitting rows only and applied to the scored rows.
 
-Nothing is saved here; save_oof_predictions in evaluate.py does that.
+run_baselines makes and saves everything for one file: the out of fold
+predictions through save_oof_predictions, the cross validation metrics
+through write_metrics_json, and the final models, fitted on all training
+rows, with joblib in paths.models_dir.
 
 Owner: Abdalla.
 """
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.base import TransformerMixin
@@ -30,8 +36,13 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
-from src.config import load_config
-from src.evaluate import PREDICTION_COLUMNS, cv_metrics
+from src.config import REPO_ROOT, load_config
+from src.evaluate import (
+    PREDICTION_COLUMNS,
+    cv_metrics,
+    save_oof_predictions,
+    write_metrics_json,
+)
 from src.load import FEATURES, LABEL
 from src.split import cv_folds, load_training_set
 
@@ -259,3 +270,125 @@ def oof_logistic(
         mean_pr_auc_by_c[best_c],
     )
     return predictions[best_c], mean_pr_auc_by_c
+
+
+@dataclass
+class FittedBaseline:
+    """A final baseline, fitted on all training rows of one file.
+
+    Attributes:
+        scorer: original_z, refitted_z or logistic.
+        fitted: The fitted preprocessor for original_z, or the fitted
+            logistic_pipeline for the other two.
+    """
+
+    scorer: str
+    fitted: TransformerMixin | Pipeline
+
+    def score(self, x: pd.DataFrame) -> np.ndarray:
+        """Return the uncalibrated risk score of each row of raw ratios.
+
+        Args:
+            x: Raw ratios, Attr1 to Attr64.
+
+        Returns:
+            One score per row; higher means more likely bankrupt. This is -Z'
+            for original_z and the log odds of bankruptcy otherwise.
+        """
+        if self.scorer == "original_z":
+            return original_z_scores(self.fitted.transform(x)).to_numpy()
+        return self.fitted.decision_function(x)
+
+
+def fit_final(
+    scorer: str,
+    preprocessor: Preprocessor,
+    training: pd.DataFrame,
+    c: float | None,
+    config: dict[str, Any],
+) -> FittedBaseline:
+    """Fit one baseline on all training rows of one file.
+
+    Args:
+        scorer: original_z, refitted_z or logistic.
+        preprocessor: Returns a new unfitted preprocessing transformer.
+        training: All training rows of one file, from load_training_set.
+            Never holds test rows.
+        c: The chosen inverse regularisation strength; ignored for
+            original_z, which has nothing to tune.
+        config: Parsed project configuration.
+
+    Returns:
+        The fitted baseline.
+    """
+    x, y = training[FEATURES], training[LABEL]
+    if scorer == "original_z":
+        return FittedBaseline(scorer, preprocessor().fit(x, y))
+    pipeline = logistic_pipeline(scorer, preprocessor, c, config)
+    return FittedBaseline(scorer, pipeline.fit(x, y))
+
+
+def model_path(stem: str, scorer: str, config: dict[str, Any]) -> Path:
+    """Locate the saved final model of one file and baseline.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        scorer: original_z, refitted_z or logistic.
+        config: Parsed project configuration.
+
+    Returns:
+        The path of the joblib file holding the FittedBaseline.
+    """
+    return REPO_ROOT / config["paths"]["models_dir"] / f"{stem}_{scorer}.joblib"
+
+
+def run_baselines(
+    stem: str, preprocessor: Preprocessor, config: dict[str, Any] | None = None
+) -> list[Path]:
+    """Make, score and save the three baselines on one file.
+
+    For each of original_z, refitted_z and logistic this saves the out of
+    fold predictions, writes their cv_metrics as {stem}_{scorer}_cv (for the
+    logistic regressions with chosen_c and the mean PR AUC of every C added),
+    and saves the final model fitted on all training rows.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        preprocessor: Returns a new unfitted preprocessing transformer.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        Every file written, in the order written.
+    """
+    if config is None:
+        config = load_config()
+    training = load_training_set(stem, config)
+
+    paths = []
+    for scorer in ("original_z", *LOGISTIC_SCORERS):
+        if scorer == "original_z":
+            predictions = oof_original_z(stem, preprocessor, config)
+            metrics, c = cv_metrics(predictions), None
+        else:
+            predictions, mean_pr_auc_by_c = oof_logistic(
+                stem, scorer, preprocessor, config
+            )
+            # The same rule as oof_logistic: the first highest, so the smaller C.
+            c = float(mean_pr_auc_by_c.idxmax())
+            metrics = cv_metrics(predictions)
+            metrics["chosen_c"] = c
+            metrics["mean_pr_auc_by_c"] = {
+                str(key): float(value) for key, value in mean_pr_auc_by_c.items()
+            }
+
+        paths.append(save_oof_predictions(predictions, stem, config))
+        paths.append(write_metrics_json(metrics, f"{stem}_{scorer}_cv", config))
+
+        path = model_path(stem, scorer, config)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(fit_final(scorer, preprocessor, training, c, config), path)
+        paths.append(path)
+
+    for path in paths:
+        logger.info("%s: wrote %s", stem, path)
+    return paths

@@ -4,15 +4,20 @@ and choosing C by mean PR AUC. A median imputer stands in for the project
 preprocessor, which is not written yet."""
 
 import copy
+import json
+from pathlib import Path
 from typing import Any
 
+import joblib
+import numpy as np
 import pandas as pd
 import pytest
 from sklearn.impute import SimpleImputer
 
 import src.baselines as baselines
+import src.evaluate as evaluate
 from src.config import load_config
-from src.evaluate import cv_metrics, validate_oof_predictions
+from src.evaluate import cv_metrics, load_oof_predictions, validate_oof_predictions
 from src.load import FEATURES, LABEL
 from src.split import cv_folds, load_training_set
 
@@ -136,3 +141,70 @@ def test_c_grid_comes_from_config() -> None:
     )
 
     assert mean_pr_auc_by_c.index.tolist() == [0.5, 2.0]
+
+
+BASELINES = ["original_z", *baselines.LOGISTIC_SCORERS]
+
+
+def point_outputs_at(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Build every output path under root; the data are still read as normal."""
+    monkeypatch.setattr(evaluate, "REPO_ROOT", root)
+    monkeypatch.setattr(baselines, "REPO_ROOT", root)
+
+
+@pytest.fixture(scope="module")
+def written(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[Path]]:
+    root = tmp_path_factory.mktemp("repo")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        point_outputs_at(monkeypatch, root)
+        paths = baselines.run_baselines(STEM, median_imputer, CONFIG)
+    return root, paths
+
+
+def test_run_baselines_writes_predictions_metrics_and_models(
+    written: tuple[Path, list[Path]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, paths = written
+    point_outputs_at(monkeypatch, root)
+
+    assert len(paths) == 3 * len(BASELINES)
+    assert all(path.is_file() and path.is_relative_to(root) for path in paths)
+    for scorer in BASELINES:
+        assert (load_oof_predictions(STEM, scorer, CONFIG)["scorer"] == scorer).all()
+        metrics_file = (
+            root / CONFIG["paths"]["metrics_dir"] / f"{STEM}_{scorer}_cv.json"
+        )
+        metrics = json.loads(metrics_file.read_text(encoding="utf-8"))
+        assert metrics["scorer"] == scorer
+        if scorer != "original_z":
+            assert metrics["chosen_c"] in CONFIG["baselines"]["c_grid"]
+            assert len(metrics["mean_pr_auc_by_c"]) == len(
+                CONFIG["baselines"]["c_grid"]
+            )
+        assert isinstance(
+            joblib.load(baselines.model_path(STEM, scorer, CONFIG)),
+            baselines.FittedBaseline,
+        )
+
+
+@pytest.mark.parametrize("scorer", BASELINES)
+def test_reloaded_baseline_scores_like_the_saved_one(
+    scorer: str, tmp_path: Path
+) -> None:
+    training = load_training_set(STEM, CONFIG)
+    c = CONFIG["baselines"]["c_grid"][0]
+    fitted = baselines.fit_final(scorer, median_imputer, training, c, CONFIG)
+    path = tmp_path / f"{scorer}.joblib"
+    joblib.dump(fitted, path)
+
+    x = training[FEATURES]
+    np.testing.assert_array_equal(joblib.load(path).score(x), fitted.score(x))
+
+
+def test_original_z_score_is_original_z_of_preprocessed_rows() -> None:
+    training = load_training_set(STEM, CONFIG)
+    x = training[FEATURES]
+    fitted = baselines.fit_final("original_z", median_imputer, training, None, CONFIG)
+    expected = baselines.original_z_scores(median_imputer().fit(x).transform(x))
+
+    np.testing.assert_array_equal(fitted.score(x), expected.to_numpy())
