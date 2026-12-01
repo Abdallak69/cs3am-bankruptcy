@@ -15,7 +15,12 @@ import pytest
 
 import src.xgb_model as xgb_model
 from src.config import load_config
-from src.evaluate import cv_metrics, load_oof_predictions, validate_oof_predictions
+from src.evaluate import (
+    cv_metrics,
+    frozen_model_path,
+    load_oof_predictions,
+    validate_oof_predictions,
+)
 from src.load import FEATURES, LABEL
 from src.preprocess import RatioPreprocessor
 from src.split import cv_folds, inner_split, load_training_set
@@ -223,9 +228,8 @@ def test_final_fit_has_exactly_the_frozen_trees_and_scores_rows(
     training = load_training_set(STEM, config)
 
     path = xgb_model.fit_final(STEM, frozen, 42, config=config)
-    pipeline = joblib.load(path)
+    pipeline = joblib.load(path).pipeline
 
-    assert path == xgb_model.model_path(STEM, 42, config)
     assert pipeline["model"].get_booster().num_boosted_rounds() == 7
     expected_weight = xgb_model.positive_class_weight(training[LABEL])
     assert pipeline["model"].get_params()["scale_pos_weight"] == expected_weight
@@ -247,5 +251,37 @@ def test_frozen_configuration_is_refitted_on_each_files_own_training_rows(
 
     other_labels = load_training_set(OTHER_STEM, config)[LABEL]
     expected = xgb_model.positive_class_weight(other_labels)
-    assert other["model"].get_params()["scale_pos_weight"] == expected
-    assert expected != main["model"].get_params()["scale_pos_weight"]
+    assert other.pipeline["model"].get_params()["scale_pos_weight"] == expected
+    assert expected != main.pipeline["model"].get_params()["scale_pos_weight"]
+
+
+def test_seed_42_model_is_saved_where_evaluate_loads_it_and_scores_raw_ratios(
+    tmp_path: Path,
+) -> None:
+    config = fast_config(tmp_path)
+    frozen = {"params": PARAMS, "n_trees": 5}
+    ratios = load_training_set(STEM, config)[FEATURES]
+
+    path = xgb_model.fit_final(STEM, frozen, 42, config=config)
+    loaded = joblib.load(path)
+    scores = loaded.score(ratios)  # raw ratios only, no labels
+
+    assert path == frozen_model_path(STEM, "xgboost", config)
+    assert path == xgb_model.model_path(STEM, 42, config)
+    assert isinstance(loaded, xgb_model.FittedXGBoost)
+    assert scores.dtype == float
+    assert scores.shape == (len(ratios),)
+    assert np.isfinite(scores).all()
+    margins = loaded.pipeline.predict(ratios, output_margin=True)
+    np.testing.assert_allclose(scores, margins)
+
+
+def test_other_seeds_are_saved_apart_from_the_headline_model(tmp_path: Path) -> None:
+    config = fast_config(tmp_path)
+    frozen = {"params": PARAMS, "n_trees": 3}
+
+    path = xgb_model.fit_final(STEM, frozen, 43, config=config)
+
+    assert path.name == f"{STEM}_xgboost_seed43.joblib"
+    assert path != frozen_model_path(STEM, "xgboost", config)
+    assert isinstance(joblib.load(path), xgb_model.FittedXGBoost)

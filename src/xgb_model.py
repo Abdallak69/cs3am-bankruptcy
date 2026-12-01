@@ -30,8 +30,11 @@ Choices, each with its reason:
 * Scores are the model's log odds (output_margin), which stay finite and keep
   the ranking, and are uncalibrated; Platt scaling is fitted elsewhere on the
   out of fold predictions.
-* The test set is never read here. Fitted pipelines are saved for
-  evaluate.py to score once.
+* The test set is never read here. Each final pipeline is saved as a
+  FittedXGBoost, whose score method gives these log odds. The seed 42 model
+  goes to {stem}_xgboost.joblib (evaluate.frozen_model_path), the path
+  evaluate.py scores once and explain.py explains; seeds 43 to 46 go to
+  {stem}_xgboost_seed{seed}.joblib as stability evidence only.
 
 Method: Chen, T. and Guestrin, C. (2016), XGBoost: A Scalable Tree Boosting
 System, Proceedings of KDD 2016, 785 to 794.
@@ -44,6 +47,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -57,7 +61,12 @@ from xgboost import XGBClassifier
 
 from src.baselines import oof_scores
 from src.config import REPO_ROOT, load_config
-from src.evaluate import cv_metrics, save_oof_predictions, write_metrics_json
+from src.evaluate import (
+    cv_metrics,
+    frozen_model_path,
+    save_oof_predictions,
+    write_metrics_json,
+)
 from src.load import FEATURES, LABEL
 from src.preprocess import make_preprocessor
 from src.split import inner_split, load_training_set
@@ -370,8 +379,34 @@ def load_frozen(stem: str, config: dict[str, Any] | None = None) -> dict[str, An
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@dataclass
+class FittedXGBoost:
+    """A final XGBoost model with the preprocessor it was trained behind.
+
+    Used by evaluate.run_test and explain.run_shap through score; it never
+    reads the test indices.
+
+    Attributes:
+        pipeline: The fitted preprocess and model Pipeline from fit_final.
+    """
+
+    pipeline: Pipeline
+
+    def score(self, x: pd.DataFrame) -> np.ndarray:
+        """Return the uncalibrated risk score of each row of raw ratios.
+
+        Args:
+            x: Raw ratios, Attr1 to Attr64.
+
+        Returns:
+            The log odds of bankruptcy of each row; higher means more likely
+            bankrupt. No labels are needed.
+        """
+        return risk_scores(self.pipeline, x)
+
+
 def model_path(stem: str, seed: int, config: dict[str, Any]) -> Path:
-    """Locate the saved pipeline of one file and seed.
+    """Locate the saved model of one file and seed.
 
     Args:
         stem: File name without extension, e.g. 5year.
@@ -379,8 +414,13 @@ def model_path(stem: str, seed: int, config: dict[str, Any]) -> Path:
         config: Parsed project configuration.
 
     Returns:
-        The path of the joblib file, which may not exist yet.
+        The path of the joblib file, which may not exist yet:
+        evaluate.frozen_model_path ({stem}_xgboost.joblib) for the nominated
+        seed, which evaluate.py and explain.py load, and
+        {stem}_xgboost_seed{seed}.joblib for the other seeds.
     """
+    if seed == config["seeds"]["nominated"]:
+        return frozen_model_path(stem, SCORER, config)
     return (
         REPO_ROOT / config["paths"]["models_dir"] / f"{stem}_xgboost_seed{seed}.joblib"
     )
@@ -408,7 +448,7 @@ def fit_final(
         config: Parsed project configuration. Read from config.yaml if None.
 
     Returns:
-        The joblib file holding the fitted pipeline.
+        The joblib file (model_path) holding the FittedXGBoost.
     """
     if config is None:
         config = load_config()
@@ -422,7 +462,7 @@ def fit_final(
 
     path = model_path(stem, seed, config)
     path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(pipeline, path)
+    joblib.dump(FittedXGBoost(pipeline), path)
     logger.info(
         "%s seed %d: fitted on %d rows with %d trees, saved %s",
         stem,
@@ -485,4 +525,9 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Run through the imported module, so saved models pickle as
+    # src.xgb_model.FittedXGBoost rather than __main__.FittedXGBoost and load
+    # in evaluate.py and explain.py.
+    from src import xgb_model
+
+    xgb_model.main()
