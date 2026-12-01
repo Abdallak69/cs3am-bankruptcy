@@ -48,6 +48,24 @@ cv:
 baselines:
   c_grid: [0.01, 0.1, 1, 10]
 
+# XGBoost (Model 1). The random search draws n_configs distinct combinations
+# from search_space without replacement, using the nominated seed. Trees are
+# capped at max_trees, and early stopping on the inner split ends a fit once
+# the validation PR AUC has not improved for early_stopping_rounds rounds.
+# class_weighting true sets scale_pos_weight to negatives / positives in the
+# training rows, computed by the code; false sets it to 1.
+xgboost:
+  n_configs: 40
+  max_trees: 2000
+  early_stopping_rounds: 50
+  search_space:
+    class_weighting: [false, true]
+    max_depth: [3, 4, 5, 6]
+    learning_rate: [0.01, 0.03, 0.1]
+    subsample: [0.7, 0.85, 1.0]
+    colsample_bytree: [0.5, 0.7, 1.0]
+    min_child_weight: [1, 5, 10]
+
 num_threads: 4
 
 # PyTorch MLP (plan Section 4). The random search samples n_configurations
