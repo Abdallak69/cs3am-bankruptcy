@@ -112,7 +112,12 @@ def hypothesis_table(metrics: dict[str, Any]) -> pd.DataFrame:
         interval, the verdict and whether it passed.
     """
     rows = []
-    for comparison in metrics["e1"]["h1"].values():
+    # Order H1a to H1c, XGBoost before the MLP within each.
+    h1 = sorted(
+        metrics["e1"]["h1"].values(),
+        key=lambda c: (c["hypothesis"], MODELS.index(c["model"])),
+    )
+    for comparison in h1:
         rows.append(
             {
                 "hypothesis": comparison["hypothesis"],

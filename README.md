@@ -61,7 +61,7 @@ Then run the notebooks in order:
 
 1. `notebooks/01_eda.ipynb`: exploratory data analysis
 2. `notebooks/02_models.ipynb`: training and cross validation for all five scorers
-3. `notebooks/03_results.ipynb`: final evaluation, figures and tables; reproduces every reported number from a clean environment
+3. `notebooks/03_results.ipynb`: results tables, Figures 2 and 3 and `results/REPORT_NUMBERS.md`; reproduces every reported number from a clean environment. It reads the saved files only, so it needs the freeze artifacts (models, calibrators, thresholds, stability), the SHAP output and the single test run's `results/test/`; it never scores the test set
 
 Outputs are written to `results/` (metrics as JSON, figures as PNG).
 
