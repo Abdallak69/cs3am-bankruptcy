@@ -1,0 +1,401 @@
+{
+  "altman_ranks": {
+    "Attr3": 37,
+    "Attr6": 13,
+    "Attr7": 28,
+    "Attr8": 46,
+    "Attr9": 25
+  },
+  "drivers": [
+    {
+      "altman": false,
+      "mean_abs_shap": 1.114071927203659,
+      "rank": 1,
+      "ratio": "Attr34"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.8240281479179132,
+      "rank": 2,
+      "ratio": "Attr49"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.7793594319014847,
+      "rank": 3,
+      "ratio": "Attr39"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.7758730699626001,
+      "rank": 4,
+      "ratio": "Attr46"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.656399273945771,
+      "rank": 5,
+      "ratio": "Attr25"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.6347184926291872,
+      "rank": 6,
+      "ratio": "Attr21"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.5845900212293491,
+      "rank": 7,
+      "ratio": "Attr62"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.5587800858667847,
+      "rank": 8,
+      "ratio": "Attr27"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.4667371214659568,
+      "rank": 9,
+      "ratio": "Attr38"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.46320016368722916,
+      "rank": 10,
+      "ratio": "Attr36"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.45036606261073986,
+      "rank": 11,
+      "ratio": "Attr16"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.4159073085021395,
+      "rank": 12,
+      "ratio": "Attr51"
+    },
+    {
+      "altman": true,
+      "mean_abs_shap": 0.39588590060647016,
+      "rank": 13,
+      "ratio": "Attr6"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.39198749827683904,
+      "rank": 14,
+      "ratio": "Attr24"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.3827277766594086,
+      "rank": 15,
+      "ratio": "Attr4"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.38142991435223633,
+      "rank": 16,
+      "ratio": "Attr13"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.3807579747062194,
+      "rank": 17,
+      "ratio": "Attr41"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.3623990095844958,
+      "rank": 18,
+      "ratio": "Attr35"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.33695965713684817,
+      "rank": 19,
+      "ratio": "Attr45"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.3035125146266055,
+      "rank": 20,
+      "ratio": "Attr43"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.2956537982054074,
+      "rank": 21,
+      "ratio": "Attr30"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.28718477471422404,
+      "rank": 22,
+      "ratio": "Attr33"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.26684986195824856,
+      "rank": 23,
+      "ratio": "Attr29"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.2664051324092075,
+      "rank": 24,
+      "ratio": "Attr56"
+    },
+    {
+      "altman": true,
+      "mean_abs_shap": 0.26065942653876356,
+      "rank": 25,
+      "ratio": "Attr9"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.253322063185988,
+      "rank": 26,
+      "ratio": "Attr58"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.25323236827353013,
+      "rank": 27,
+      "ratio": "Attr5"
+    },
+    {
+      "altman": true,
+      "mean_abs_shap": 0.24970725231863183,
+      "rank": 28,
+      "ratio": "Attr7"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.2294422153544128,
+      "rank": 29,
+      "ratio": "Attr40"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.22759690498008767,
+      "rank": 30,
+      "ratio": "Attr37"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.22213327455656043,
+      "rank": 31,
+      "ratio": "Attr44"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.21699028939023615,
+      "rank": 32,
+      "ratio": "Attr55"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.2032197523525283,
+      "rank": 33,
+      "ratio": "Attr20"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.1999279449034799,
+      "rank": 34,
+      "ratio": "Attr53"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.17968865950349344,
+      "rank": 35,
+      "ratio": "Attr12"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.175218338036526,
+      "rank": 36,
+      "ratio": "Attr50"
+    },
+    {
+      "altman": true,
+      "mean_abs_shap": 0.16261132704901507,
+      "rank": 37,
+      "ratio": "Attr3"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.12439601210100763,
+      "rank": 38,
+      "ratio": "Attr22"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.10462819447824546,
+      "rank": 39,
+      "ratio": "Attr28"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.10152948715721258,
+      "rank": 40,
+      "ratio": "Attr59"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.09586859204681966,
+      "rank": 41,
+      "ratio": "Attr60"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.08685805309652163,
+      "rank": 42,
+      "ratio": "Attr64"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.08635446427236125,
+      "rank": 43,
+      "ratio": "Attr42"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.082245849900119,
+      "rank": 44,
+      "ratio": "Attr19"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.06830129138904438,
+      "rank": 45,
+      "ratio": "Attr15"
+    },
+    {
+      "altman": true,
+      "mean_abs_shap": 0.06577386749291979,
+      "rank": 46,
+      "ratio": "Attr8"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.051174504865208637,
+      "rank": 47,
+      "ratio": "Attr57"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 2.384185791015625e-11,
+      "rank": 48,
+      "ratio": "Attr63"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 2.0503997832932443e-11,
+      "rank": 49,
+      "ratio": "Attr1"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 1.8596649198343587e-11,
+      "rank": 50,
+      "ratio": "Attr47"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 1.4305114781620888e-11,
+      "rank": 51,
+      "ratio": "Attr31"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 1.3351440397713077e-11,
+      "rank": 52,
+      "ratio": "Attr2"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 53,
+      "ratio": "Attr10"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 54,
+      "ratio": "Attr11"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 55,
+      "ratio": "Attr14"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 56,
+      "ratio": "Attr17"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 57,
+      "ratio": "Attr18"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 58,
+      "ratio": "Attr23"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 59,
+      "ratio": "Attr26"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 60,
+      "ratio": "Attr32"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 61,
+      "ratio": "Attr48"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 62,
+      "ratio": "Attr52"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 63,
+      "ratio": "Attr54"
+    },
+    {
+      "altman": false,
+      "mean_abs_shap": 0.0,
+      "rank": 64,
+      "ratio": "Attr61"
+    }
+  ],
+  "max_evals": 1290,
+  "model": "mlp",
+  "n_background": 100,
+  "n_explain": 500,
+  "seed": 42,
+  "stem": "5year"
+}
