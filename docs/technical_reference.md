@@ -63,7 +63,18 @@ only by `src/evaluate.py`.
 - **Skew:** 63 of the 64 ratios have an absolute skew above 10; the largest
   are about 68 (Attr35, Attr48, Attr22, Attr21, Attr11). This is the case for
   winsorising and for the MLP's quantile scaler (Section 7).
-- Full table: `results/metrics/eda_summary.json` (ratio_profile).
+- **After winsorising** (appendix figure `appendix_skew_5year.png`): the
+  median absolute skew falls from 50.3 to 2.6, but 52 of the 64 ratios still
+  have an absolute skew above 1, which is the case for the MLP's quantile
+  scaler (Section 7).
+- **Correlation** (`appendix_correlation_5year.png`): 32 pairs of ratios have
+  an absolute Spearman correlation above 0.95 on the winsorised training
+  rows; the filter drops 17 ratios (Section 3), marked in red.
+- **Altman inputs by class** (`appendix_altman_by_class_5year.png`): median
+  survived against bankrupt Attr3 0.231 against −0.007, Attr6 0.000 against
+  −0.017, Attr7 0.062 against −0.067, Attr8 1.238 against 0.367; Attr9
+  (sales / total assets) barely separates the classes (1.138 against 1.181).
+- Full tables: `results/metrics/eda_summary.json`.
 
 ## 3 Preprocessing (report Section 4)
 
@@ -173,6 +184,15 @@ Altman's zones (1.23, 2.90) hold only approximately.
   5year; seed 42 on each other file). Saved as `FittedMLP` (preprocessor,
   scaler and network), `score` returns the logit.
 - **Class weighting:** best unweighted 0.5917 against best weighted 0.5739.
+- **Training curves** (appendix, `appendix_mlp_training_curves_5year.png`,
+  `python -m src.mlp_model curves`): on an 85/15 split of the training rows
+  the early stopping loss is lowest near epoch 20 and then rises while the
+  early stopping PR AUC keeps improving to epoch 74 (frozen n_epochs 84): the
+  ranking improves while the probabilities grow overconfident, which is why
+  early stopping watches PR AUC and the scores are Platt calibrated.
+- **Per model tables** for the report's Sections 5 and 6 (search summary and
+  the five best configurations of each model) are in
+  `results/REPORT_NUMBERS.md`.
 
 ## 8 Calibration and cost thresholds (`src/calibrate.py`, `src/evaluate.py`)
 
@@ -277,7 +297,12 @@ and original Z' (0.930) do no better than flagging every firm (0.930).
 
 - **H3 supporting:** PR AUC over the bankrupt share is higher on 1year than
   on 5year for both models (XGBoost 17.57 against 12.00; MLP 14.66 against
-  10.58), the opposite direction to ROC AUC for the MLP.
+  10.58), but only because its ceiling is 1 / share (14.3 on 5year, 25.7 on
+  1year). Raw PR AUC (XGBoost 0.841 against 0.683; MLP 0.742 against 0.570)
+  and the normalised PR AUC, (PR AUC − share) / (1 − share) (XGBoost 0.829
+  against 0.670; MLP 0.722 against 0.552), favour 5year, as ROC AUC does.
+  Report the normalised value next to the plan's measure and explain the
+  ceiling (decision log, 2 Dec).
 - **DeLong p values:** all six H1 pairs p < 0.001; XGBoost against the MLP
   p = 0.009.
 - **E2 (appendix, rank metrics only):** ROC AUC by horizon 1 to 5 years,
@@ -288,9 +313,11 @@ and original Z' (0.930) do no better than flagging every firm (0.930).
   baselines. The final models train on all training rows rather than 80% of
   them, and one test set of 82 bankruptcies is noisy (interval half widths
   about 0.09 for H1).
-- **Five seed stability (appendix):** on the 5year training rows, PR AUC
-  0.9988 ± 0.0001 (XGBoost) and 0.9394 ± 0.0046 (MLP). These measure how much
-  the fit varies with the seed, not generalisation; see Section 14.
+- **Five seed stability (appendix):** the frozen configuration on the same
+  15 folds with seeds 42 to 46: mean OOF PR AUC 0.7534 ± 0.0017 (XGBoost) and
+  0.6604 ± 0.0028 (MLP). The gap between the models is about 30 times the
+  seed spread. On their own training rows the final models score 0.9988 ±
+  0.0001 and 0.9394 ± 0.0046, which measures the fit only.
 - **Interval widths against the plan:** the H2 interval half width is 0.057,
   close to the ±0.05 the plan assumed when it fixed the H2 margin.
 
@@ -319,13 +346,22 @@ and original Z' (0.930) do no better than flagging every firm (0.930).
 - **OpenMP:** torch and xgboost each ship a `libomp`; in one process on macOS
   they hang or crash unless `OMP_NUM_THREADS=1` is exported (set for pytest in
   `tests/conftest.py`). Needed for SHAP, the test run and `03_results`.
-- **XGBoost across machines:** refitting the frozen configuration with the
-  same seed is bit identical on one machine, but on 1 Dec the refit on the
-  nominated Mac differed from Cameron's earlier fit (score correlation about
-  0.99), with the same xgboost version and preprocessed inputs; most likely
-  platform dependent row and column sampling. The committed models are the
-  ones from the nominated machine.
-- 172 automated tests (`pytest`) cover leakage rules (fit rows, inner split,
+- **XGBoost across machines:** the XGBoost search, its OOF predictions and
+  the frozen configuration were produced on Cameron's Windows machine
+  (Anaconda environment), the final models, calibration and test run on the
+  nominated Mac. Runs are bit identical on one machine but not across the
+  two. The full clean rerun on the Mac (2 Dec) drew the same 40
+  configurations and the same top three within 0.003 mean PR AUC, but ranks
+  configuration 38 (0.7545) a hair above the frozen 12 (0.7544 there, 0.7568
+  on Windows). The frozen choice stands (decision log, 2 Dec); the rerun
+  table is in `results/REPORT_NUMBERS.md`.
+- **Full clean rerun (2 Dec):** everything else, from the EDA to SHAP and the
+  results notebook, reproduced byte for byte in a new environment built from
+  the pinned requirements.
+- **Submission:** `scripts/make_submission.sh report.pdf` builds the zip from
+  the committed tree with the notebooks executed (the repository stores them
+  without outputs).
+- 180 automated tests (`pytest`) cover leakage rules (fit rows, inner split,
   test index guard), file formats, the hypothesis rules and every runner.
 
 ## 14 Limitations to state in the report
@@ -343,8 +379,10 @@ and original Z' (0.930) do no better than flagging every firm (0.930).
 - XGBoost fits its preprocessor on all fitting rows of a fold, including the
   early stopping rows (unsupervised statistics only, no labels); the MLP
   excludes them. Neither touches the scored fold or the test set.
-- Five seed stability is measured on training rows, so it reflects the fit,
-  not performance on new data.
+- The XGBoost search is not bit reproducible across machines; its top
+  configurations are a near tie (Section 13).
+- PR AUC over the bankrupt share, the plan's supporting H3 measure, depends
+  on prevalence (Section 11).
 - No firm identifiers: it cannot be ruled out that statements of the same
   firm sit in both the training and the test rows of a file, which would
   flatter every scorer.

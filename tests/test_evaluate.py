@@ -449,3 +449,23 @@ def test_seed_stability_scores_training_rows_only(
         (tmp_path / "metrics" / "5year_xgboost_stability.json").read_text()
     )
     assert saved["per_seed"] == summary["per_seed"]
+
+
+def test_oof_seed_stability_summarises_each_seed(
+    predictions: pd.DataFrame, tmp_path: Path
+) -> None:
+    config = json.loads(json.dumps(CONFIG))
+    config["paths"]["metrics_dir"] = tmp_path.as_posix()
+
+    def oof_for_seed(seed: int) -> pd.DataFrame:
+        rng = np.random.default_rng(seed)
+        noise = rng.normal(scale=0.1, size=len(predictions))
+        return predictions.assign(score=predictions["score"] + noise)
+
+    summary = evaluate.oof_seed_stability("5year", "mlp", oof_for_seed, config)
+
+    assert sorted(summary["per_seed"]) == [str(s) for s in config["seeds"]["models"]]
+    pr = [entry["pr_auc"] for entry in summary["per_seed"].values()]
+    assert summary["mean"]["pr_auc"] == pytest.approx(np.mean(pr))
+    assert summary["std"]["pr_auc"] == pytest.approx(np.std(pr, ddof=1))
+    assert (tmp_path / "5year_mlp_oof_stability.json").is_file()

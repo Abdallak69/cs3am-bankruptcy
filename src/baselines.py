@@ -191,6 +191,7 @@ def oof_original_z(
     def fit_and_score(
         fit_x: pd.DataFrame, fit_y: pd.Series, score_x: pd.DataFrame
     ) -> pd.Series:
+        """Fit the preprocessor on the fitting rows; return -Z' of scored rows."""
         transformer = preprocessor().fit(fit_x, fit_y)
         return original_z_scores(transformer.transform(score_x))
 
@@ -221,6 +222,7 @@ def oof_logistic_at_c(
     def fit_and_score(
         fit_x: pd.DataFrame, fit_y: pd.Series, score_x: pd.DataFrame
     ) -> np.ndarray:
+        """Fit the pipeline on the fitting rows; return log odds of scored rows."""
         pipeline = logistic_pipeline(scorer, preprocessor, c, config)
         return pipeline.fit(fit_x, fit_y).decision_function(score_x)
 

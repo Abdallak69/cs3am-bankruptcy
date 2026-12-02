@@ -57,10 +57,27 @@ def test_ratio_profile_uses_the_training_rows_only(
 def test_run_eda_writes_the_summary_and_figure_one(
     tmp_config: dict[str, Any],
 ) -> None:
-    json_path, figure_path = eda.run_eda(tmp_config)
+    json_path, *figure_paths = eda.run_eda(tmp_config)
 
     summary = json.loads(json_path.read_text())
     assert sorted(summary["class_balance"]) == sorted(CONFIG["raw_counts"])
     assert len(summary["ratio_profile"]) == len(FEATURES)
-    assert figure_path.name == "figure1_class_balance_missingness.png"
-    assert figure_path.is_file()
+    assert [path.name for path in figure_paths] == [
+        "figure1_class_balance_missingness.png",
+        "appendix_correlation_5year.png",
+        "appendix_altman_by_class_5year.png",
+        "appendix_skew_5year.png",
+    ]
+    assert all(path.is_file() for path in figure_paths)
+    assert summary["pairs_above_correlation_threshold"] > 0
+
+
+def test_correlation_filter_drops_match_the_preprocessor() -> None:
+    winsorised, labels, dropped = eda.winsorised_training_ratios("5year", CONFIG)
+
+    fitted = eda.make_preprocessor().fit(load_training_set("5year", CONFIG)[FEATURES])
+    assert dropped == [name for name in FEATURES if name not in fitted.kept_]
+    assert not set(dropped) & set(eda.ALTMAN_INPUTS)
+    assert list(winsorised.columns) == FEATURES
+    assert winsorised.notna().all().all()
+    assert len(labels) == len(winsorised)

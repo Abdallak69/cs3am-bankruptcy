@@ -107,7 +107,7 @@ class RatioPreprocessor(BaseEstimator, TransformerMixin):
         upper_quantile: float = UPPER_QUANTILE,
         max_correlation: float = MAX_ABS_SPEARMAN,
         protected: tuple[str, ...] = ALTMAN_INPUTS,
-    ):
+    ) -> None:
         """Store the settings; nothing is learned until fit.
 
         Args:

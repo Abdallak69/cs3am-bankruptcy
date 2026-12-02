@@ -1023,6 +1023,57 @@ def seed_stability(
     return summary
 
 
+def oof_seed_stability(
+    stem: str,
+    scorer: str,
+    oof_for_seed: Callable[[int], pd.DataFrame],
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Measure how much a model's out of fold performance varies with its seed.
+
+    The frozen configuration is run on the same 15 folds and inner splits
+    once per seed in seeds.models; only the model's own seed changes. Each
+    run is summarised by its mean PR AUC and ROC AUC over the folds. Uses
+    training rows only, so the test set is never read.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        scorer: xgboost or mlp.
+        oof_for_seed: Returns the out of fold predictions of the frozen
+            configuration trained with the given seed.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        pr_auc and roc_auc for each seed, and their mean and sample standard
+        deviation over the seeds. Also written to
+        <stem>_<scorer>_oof_stability.json.
+    """
+    if config is None:
+        config = load_config()
+    per_seed = {}
+    for seed in config["seeds"]["models"]:
+        summary = cv_metrics(oof_for_seed(seed))
+        per_seed[str(seed)] = {
+            "pr_auc": summary["mean"]["pr_auc"],
+            "roc_auc": summary["mean"]["roc_auc"],
+        }
+    values = {
+        metric: [entry[metric] for entry in per_seed.values()]
+        for metric in ("pr_auc", "roc_auc")
+    }
+    result: dict[str, Any] = {
+        "stem": stem,
+        "scorer": scorer,
+        "rows": "out of fold (training rows, 15 folds)",
+        "per_seed": per_seed,
+        "mean": {metric: float(np.mean(v)) for metric, v in values.items()},
+        # Sample standard deviation, as in cv_metrics.
+        "std": {metric: float(np.std(v, ddof=1)) for metric, v in values.items()},
+    }
+    write_metrics_json(result, f"{stem}_{scorer}_oof_stability", config)
+    return result
+
+
 def run_output_dir(config: dict[str, Any]) -> Path:
     """Locate the folder of the single test run's output.
 

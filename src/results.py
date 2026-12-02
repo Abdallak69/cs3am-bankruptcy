@@ -160,25 +160,53 @@ def hypothesis_table(metrics: dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def normalised_pr_auc(pr_auc: float, share: float) -> float:
+    """Rescale PR AUC so that a random ranking scores 0 and a perfect one 1.
+
+    PR AUC over the bankrupt share, the plan's supporting H3 measure, can
+    reach 1 / share, so it is larger on files with fewer bankruptcies even
+    at the same ranking quality; (PR AUC - share) / (1 - share) has the same
+    range on every file.
+
+    Args:
+        pr_auc: PR AUC (average precision).
+        share: Bankrupt share of the rows scored.
+
+    Returns:
+        The normalised PR AUC.
+    """
+    return (pr_auc - share) / (1 - share)
+
+
 def h3_supporting_table(metrics: dict[str, Any]) -> pd.DataFrame:
-    """Build the H3 table with the supporting PR AUC over the bankrupt share.
+    """Build the H3 table with its supporting measures on both files.
 
     Args:
         metrics: Test metrics from load_test_output.
 
     Returns:
-        One row per model: ROC AUC on each file and PR AUC divided by each
-        file's test bankrupt share.
+        One row per model: ROC AUC (the decision metric), PR AUC divided by
+        the test bankrupt share (the plan's supporting measure, whose
+        ceiling 1 / share differs between the files), raw PR AUC and the
+        normalised PR AUC, each on 5year and 1year.
     """
-    columns = [
-        "roc_auc_5year",
-        "roc_auc_1year",
-        "pr_auc_over_share_5year",
-        "pr_auc_over_share_1year",
-    ]
-    return pd.DataFrame(
-        {model: {c: metrics["h3"][model][c] for c in columns} for model in MODELS}
-    ).T
+    rows = {}
+    for model in MODELS:
+        h3 = metrics["h3"][model]
+        row = {
+            "roc_auc_5year": h3["roc_auc_5year"],
+            "roc_auc_1year": h3["roc_auc_1year"],
+            "pr_auc_over_share_5year": h3["pr_auc_over_share_5year"],
+            "pr_auc_over_share_1year": h3["pr_auc_over_share_1year"],
+        }
+        for stem in (MAIN_STEM, H3_STEM):
+            entry = metrics["e2"][stem][model]
+            row[f"pr_auc_{stem}"] = entry["pr_auc"]
+            row[f"normalised_pr_auc_{stem}"] = normalised_pr_auc(
+                entry["pr_auc"], entry["bankrupt_share"]
+            )
+        rows[model] = row
+    return pd.DataFrame.from_dict(rows, orient="index")
 
 
 def delong_table(metrics: dict[str, Any]) -> pd.DataFrame:
@@ -201,12 +229,23 @@ def e2_table(metrics: dict[str, Any]) -> pd.DataFrame:
 
     Returns:
         One row per file and model, files in horizon order from 5year (1
-        year ahead) to 1year (5 years ahead).
+        year ahead) to 1year (5 years ahead), with the normalised PR AUC
+        added because PR AUC over the share is not comparable across files.
     """
     rows = []
     for stem in sorted(metrics["e2"], reverse=True):
         for model in MODELS:
-            rows.append({"stem": stem, "model": model, **metrics["e2"][stem][model]})
+            entry = metrics["e2"][stem][model]
+            rows.append(
+                {
+                    "stem": stem,
+                    "model": model,
+                    **entry,
+                    "normalised_pr_auc": normalised_pr_auc(
+                        entry["pr_auc"], entry["bankrupt_share"]
+                    ),
+                }
+            )
     return pd.DataFrame(rows).set_index(["stem", "model"])
 
 
@@ -232,19 +271,106 @@ def stability_table(config: dict[str, Any]) -> pd.DataFrame:
 
     Returns:
         One row per model: the mean and sample standard deviation over the
-        five seeds of PR AUC and ROC AUC on the 5year training rows.
+        five seeds of the out of fold PR AUC and ROC AUC (the frozen
+        configuration on the 15 folds, the stability evidence), and of the
+        PR AUC of the final models on their own training rows (the fit only).
     """
     rows = {}
     for model in MODELS:
-        summary = read_metrics(f"{MAIN_STEM}_{model}_stability", config)
+        oof = read_metrics(f"{MAIN_STEM}_{model}_oof_stability", config)
+        fit = read_metrics(f"{MAIN_STEM}_{model}_stability", config)
         rows[model] = {
-            "pr_auc_mean": summary["mean"]["pr_auc"],
-            "pr_auc_std": summary["std"]["pr_auc"],
-            "roc_auc_mean": summary["mean"]["roc_auc"],
-            "roc_auc_std": summary["std"]["roc_auc"],
-            "rows": summary["rows"],
+            "oof_pr_auc_mean": oof["mean"]["pr_auc"],
+            "oof_pr_auc_std": oof["std"]["pr_auc"],
+            "oof_roc_auc_mean": oof["mean"]["roc_auc"],
+            "oof_roc_auc_std": oof["std"]["roc_auc"],
+            "training_fit_pr_auc_mean": fit["mean"]["pr_auc"],
+            "training_fit_pr_auc_std": fit["std"]["pr_auc"],
         }
     return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def search_summary(config: dict[str, Any]) -> pd.DataFrame:
+    """Summarise each model's search and freeze (report Sections 5 and 6).
+
+    Args:
+        config: Parsed project configuration.
+
+    Returns:
+        One row per model: configurations tried, best mean CV PR AUC with
+        and without class weighting, the frozen iteration count and its
+        range over the 15 folds, and the frozen configuration's CV PR AUC
+        and ROC AUC (mean and standard deviation).
+    """
+    rows = {}
+    for model in MODELS:
+        results = read_metrics(f"{MAIN_STEM}_{model}_search", config)["results"]
+        frozen = read_metrics(f"{MAIN_STEM}_{model}_frozen", config)
+        cv = read_metrics(f"{MAIN_STEM}_{model}_cv", config)
+
+        def weighting(entry: dict[str, Any]) -> bool:
+            """Return whether a search entry used class weighting."""
+            params = entry.get("params", entry)
+            return bool(params["class_weighting"])
+
+        per_fold = frozen.get("trees_kept_per_fold") or frozen["best_epoch_per_fold"]
+        rows[model] = {
+            "configurations": len(results),
+            "best_weighted_pr_auc": max(
+                r["mean_pr_auc"] for r in results if weighting(r)
+            ),
+            "best_unweighted_pr_auc": max(
+                r["mean_pr_auc"] for r in results if not weighting(r)
+            ),
+            "frozen_iterations": frozen.get("n_trees", frozen.get("n_epochs")),
+            "iterations_min_over_folds": min(per_fold),
+            "iterations_max_over_folds": max(per_fold),
+            "cv_pr_auc_mean": cv["mean"]["pr_auc"],
+            "cv_pr_auc_std": cv["std"]["pr_auc"],
+            "cv_roc_auc_mean": cv["mean"]["roc_auc"],
+            "cv_roc_auc_std": cv["std"]["roc_auc"],
+        }
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def top_configurations(model: str, config: dict[str, Any], n: int = 5) -> pd.DataFrame:
+    """List a model's best search configurations by mean CV PR AUC.
+
+    Args:
+        model: xgboost or mlp.
+        config: Parsed project configuration.
+        n: How many to list.
+
+    Returns:
+        One row per configuration, best first, with its settings and the
+        mean and standard deviation of PR AUC over the 15 folds.
+    """
+    results = read_metrics(f"{MAIN_STEM}_{model}_search", config)["results"]
+    rows = []
+    for entry in results:
+        settings = entry.get("params") or {
+            key: entry[key]
+            for key in (
+                "class_weighting",
+                "n_layers",
+                "width",
+                "dropout",
+                "learning_rate",
+                "weight_decay",
+            )
+        }
+        rows.append(
+            {
+                "configuration": entry.get("config_id", entry.get("configuration")),
+                **settings,
+                "mean_pr_auc": entry["mean_pr_auc"],
+                "std_pr_auc": entry["std_pr_auc"],
+            }
+        )
+    table = pd.DataFrame(rows).sort_values(
+        ["mean_pr_auc", "configuration"], ascending=[False, True]
+    )
+    return table.head(n).set_index("configuration")
 
 
 def cv_table(config: dict[str, Any]) -> pd.DataFrame:
@@ -305,6 +431,39 @@ def shap_tables(config: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
         altman[model] = summary["altman_ranks"]
     top_table = pd.DataFrame(top, index=pd.RangeIndex(1, 11, name="rank"))
     return top_table, pd.DataFrame(altman).rename_axis("altman_input")
+
+
+def xgboost_rerun_table(config: dict[str, Any]) -> pd.DataFrame:
+    """Compare the committed XGBoost search with its rerun on the nominated Mac.
+
+    The committed search ran on a team member's Windows machine; the clean
+    rerun of 2 Dec on the nominated Mac drew the same 40 configurations
+    (5year_xgboost_search_rerun_mac.json). Reported for transparency only:
+    the frozen configuration was not changed.
+
+    Args:
+        config: Parsed project configuration.
+
+    Returns:
+        The five best configurations of either run, with the mean CV PR AUC
+        and rank in each, best committed first.
+    """
+    runs = {
+        "committed": read_metrics(f"{MAIN_STEM}_xgboost_search", config)["results"],
+        "rerun_mac": read_metrics(f"{MAIN_STEM}_xgboost_search_rerun_mac", config)[
+            "results"
+        ],
+    }
+    table = pd.DataFrame(
+        {
+            name: {entry["config_id"]: entry["mean_pr_auc"] for entry in results}
+            for name, results in runs.items()
+        }
+    )
+    for name in runs:
+        table[f"{name}_rank"] = table[name].rank(ascending=False, method="first")
+    best = table[(table["committed_rank"] <= 5) | (table["rerun_mac_rank"] <= 5)]
+    return best.sort_values("committed_rank").rename_axis("configuration")
 
 
 def figure_two(predictions: pd.DataFrame) -> Any:
@@ -374,7 +533,15 @@ def markdown(table: pd.DataFrame) -> str:
     """
 
     def cell(value: Any) -> str:
-        return f"{value:.4f}" if isinstance(value, float) else str(value)
+        """Format one value: whole numbers without decimals, small ones in
+        four significant figures, other floats to four decimals."""
+        if isinstance(value, float):
+            if value.is_integer():
+                return str(int(value))
+            if 0 < abs(value) < 0.001:
+                return f"{value:.4g}"
+            return f"{value:.4f}"
+        return str(value)
 
     names = [str(name) for name in table.index.names if name] or [""]
     header = [" / ".join(names), *map(str, table.columns)]
@@ -427,6 +594,11 @@ def report_numbers(
             "",
             "## H3 supporting numbers",
             "",
+            "PR AUC over the bankrupt share can reach 1 / share (14.3 on 5year, "
+            "25.7 on 1year), so it favours the file with fewer bankruptcies; "
+            "raw and normalised PR AUC ((PR AUC - share) / (1 - share)) are on the "
+            "same scale for both files.",
+            "",
             markdown(tables["h3"]),
             "",
             "## DeLong tests of ROC AUC (two sided)",
@@ -444,11 +616,32 @@ def report_numbers(
             "",
             markdown(tables["cv"]),
             "",
+            "## Sections 5 and 6: search and training of each model",
+            "",
+            "Search PR AUC values are from the search runs (the MLP search used "
+            "StandardScaler); the CV columns are the frozen configuration's run "
+            "(the MLP with the quantile scaler).",
+            "",
+            markdown(tables["search_summary"]),
+            "",
+            "XGBoost, five best configurations:",
+            "",
+            markdown(tables["xgboost_top5"]),
+            "",
+            "MLP, five best configurations (StandardScaler):",
+            "",
+            markdown(tables["mlp_top5"]),
+            "",
+            "XGBoost search on the committed run (Windows) and its clean rerun "
+            "on the nominated Mac (same 40 draws):",
+            "",
+            markdown(tables["xgboost_rerun"]),
+            "",
             "## Appendix: E2 horizon results (test sets, rank metrics only)",
             "",
             markdown(tables["e2"]),
             "",
-            "## Appendix: five seed stability (5year training rows, not test)",
+            "## Appendix: five seed stability (out of fold; training fit as reference)",
             "",
             markdown(tables["stability"]),
             "",
@@ -471,6 +664,10 @@ def report_numbers(
             f"- Figure 3: `results/figures/{FIGURE_THREE}.png`",
             f"- Figure 4: `results/figures/{FIGURE_FOUR}.png`",
             f"- Appendix reliability diagram: `results/figures/{RELIABILITY}.png`",
+            f"- Appendix: `results/figures/appendix_correlation_{MAIN_STEM}.png`, "
+            f"`appendix_altman_by_class_{MAIN_STEM}.png`, "
+            f"`appendix_skew_{MAIN_STEM}.png`, "
+            f"`appendix_mlp_training_curves_{MAIN_STEM}.png`",
             "",
         ]
     )
@@ -498,6 +695,10 @@ def run_results(config: dict[str, Any] | None = None) -> list[Path]:
         "cv": cv_table(config),
         "stability": stability_table(config),
         "calibration": calibration_table(config),
+        "search_summary": search_summary(config),
+        "xgboost_top5": top_configurations("xgboost", config),
+        "mlp_top5": top_configurations("mlp", config),
+        "xgboost_rerun": xgboost_rerun_table(config),
     }
     tables["shap_top10"], tables["shap_altman_ranks"] = shap_tables(config)
     written = [

@@ -285,3 +285,18 @@ def test_other_seeds_are_saved_apart_from_the_headline_model(tmp_path: Path) -> 
     assert path.name == f"{STEM}_xgboost_seed43.joblib"
     assert path != frozen_model_path(STEM, "xgboost", config)
     assert isinstance(joblib.load(path), xgb_model.FittedXGBoost)
+
+
+def test_oof_seed_changes_only_the_model(run: tuple[pd.DataFrame, list[int]]) -> None:
+    default, _ = run
+    same, _ = xgb_model.oof_xgboost(STEM, PARAMS, config=fast_config(), seed=42)
+    # Row sampling makes the seed matter; with subsample 1.0 it would not.
+    sampled = {**PARAMS, "subsample": 0.7}
+    seed_42, _ = xgb_model.oof_xgboost(STEM, sampled, config=fast_config(), seed=42)
+    seed_43, _ = xgb_model.oof_xgboost(STEM, sampled, config=fast_config(), seed=43)
+
+    pd.testing.assert_frame_equal(default, same)
+    pd.testing.assert_frame_equal(
+        seed_42.drop(columns="score"), seed_43.drop(columns="score")
+    )
+    assert not np.array_equal(seed_42["score"], seed_43["score"])

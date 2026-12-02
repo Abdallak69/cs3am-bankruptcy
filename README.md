@@ -32,7 +32,7 @@ nbstripout --install             # strips notebook outputs on commit
 pytest
 ```
 
-Nominated machine for freeze, test run and final rerun: Abdalla's MacBook Pro (Apple M2 Pro, macOS 26.6), Python 3.11.15
+Nominated machine for freeze, test run and final rerun: Abdalla's MacBook Pro (Apple M2 Pro, macOS 26.6), Python 3.11.15. The XGBoost search itself ran on a team member's Windows machine; see the decision log (2 Dec) for what that changes.
 
 Seeds, paths, published raw counts, split and cross validation settings live in `config.yaml` and are read through `src/config.py`.
 
@@ -55,6 +55,10 @@ python -m src.xgb_model e2       # frozen configuration on 1year to 4year, seed 
 python -m src.mlp_model search   # 30 configurations, then the scaler choice
 python -m src.mlp_model final
 python -m src.mlp_model e2
+python -m src.calibrate          # Platt calibrators and cost thresholds
+python -m src.xgb_model stability  # out of fold PR AUC on seeds 42 to 46
+python -m src.mlp_model stability
+python -m src.mlp_model curves   # MLP training curves (appendix)
 ```
 
 Then run the notebooks in order:
@@ -64,6 +68,12 @@ Then run the notebooks in order:
 3. `notebooks/03_results.ipynb`: results tables, Figures 2 and 3 and `results/REPORT_NUMBERS.md`; reproduces every reported number from a clean environment. It reads the saved files only, so it needs the freeze artifacts (models, calibrators, thresholds, stability), the SHAP output and the single test run's `results/test/`; it never scores the test set
 
 Outputs are written to `results/` (metrics as JSON, figures as PNG).
+
+To build the submission zip (report, dataset, code, `results/` and the notebooks with their outputs) from a clean, committed tree:
+
+```bash
+scripts/make_submission.sh path/to/report.pdf
+```
 
 ## Documentation
 

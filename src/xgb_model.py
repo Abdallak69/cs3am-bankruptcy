@@ -6,6 +6,8 @@ The workflow has three commands, run from the repository root:
     python -m src.xgb_model final    refit on the 5year training set, five seeds
     python -m src.xgb_model e2       refit the frozen configuration on the other
                                      four files, seed 42, no retuning
+    python -m src.xgb_model stability  the frozen configuration's out of fold
+                                     PR AUC on each of the five seeds
 
 Choices, each with its reason:
 
@@ -64,6 +66,7 @@ from src.config import REPO_ROOT, load_config
 from src.evaluate import (
     cv_metrics,
     frozen_model_path,
+    oof_seed_stability,
     save_oof_predictions,
     write_metrics_json,
 )
@@ -177,8 +180,9 @@ def oof_xgboost(
     params: dict[str, Any],
     preprocessor: Preprocessor = make_preprocessor,
     config: dict[str, Any] | None = None,
+    seed: int | None = None,
 ) -> tuple[pd.DataFrame, list[int]]:
-    """Make the out of fold predictions of one configuration, seed 42.
+    """Make the out of fold predictions of one configuration, seed 42 by default.
 
     In each fold a new preprocessor is fitted on the fitting rows, the inner
     split holds out rows for early stopping, and the model is scored on the
@@ -190,6 +194,8 @@ def oof_xgboost(
         params: One configuration from sample_configs.
         preprocessor: Returns a new unfitted preprocessing transformer.
         config: Parsed project configuration. Read from config.yaml if None.
+        seed: Seed of the model only; the folds and inner splits always use
+            the nominated seed. The nominated seed if None.
 
     Returns:
         The out of fold predictions in PREDICTION_COLUMNS with scorer
@@ -198,12 +204,14 @@ def oof_xgboost(
     """
     if config is None:
         config = load_config()
-    seed = config["seeds"]["nominated"]
+    if seed is None:
+        seed = config["seeds"]["nominated"]
     trees_kept: list[int] = []
 
     def fit_and_score(
         fit_x: pd.DataFrame, fit_y: pd.Series, score_x: pd.DataFrame
     ) -> np.ndarray:
+        """Fit on the fold's fitting rows; return log odds of its scored rows."""
         transformer = preprocessor().fit(fit_x, fit_y)
         fit_ratios = transformer.transform(fit_x)
         train_ids, stop_ids = inner_split(fit_y.to_frame(), config)
@@ -494,7 +502,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         argv: Command line arguments. Read from sys.argv if None.
     """
     parser = argparse.ArgumentParser(description="XGBoost, Model 1.")
-    parser.add_argument("command", choices=["search", "final", "e2"])
+    parser.add_argument("command", choices=["search", "final", "e2", "stability"])
     arguments = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -513,6 +521,16 @@ def main(argv: Sequence[str] | None = None) -> None:
                 result["params"],
             )
         freeze_best(MAIN_STEM, results, config=config)
+    elif arguments.command == "stability":
+        frozen = load_frozen(MAIN_STEM, config)
+        oof_seed_stability(
+            MAIN_STEM,
+            SCORER,
+            lambda seed: oof_xgboost(
+                MAIN_STEM, frozen["params"], config=config, seed=seed
+            )[0],
+            config,
+        )
     elif arguments.command == "final":
         frozen = load_frozen(MAIN_STEM, config)
         for seed in config["seeds"]["models"]:
