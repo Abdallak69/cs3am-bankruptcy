@@ -1,0 +1,37 @@
+{
+  "best_epoch_per_fold": [
+    48,
+    103,
+    125,
+    56,
+    65,
+    64,
+    63,
+    133,
+    112,
+    88,
+    201,
+    41,
+    128,
+    84,
+    72
+  ],
+  "configuration": 8,
+  "mean_pr_auc": 0.6629904617577306,
+  "mean_roc_auc": 0.9229629658340216,
+  "n_epochs": 84,
+  "params": {
+    "class_weighting": false,
+    "dropout": 0.5,
+    "learning_rate": 0.001,
+    "n_layers": 1,
+    "weight_decay": 0.0008610323423725228,
+    "width": 256
+  },
+  "scaler": "quantile",
+  "scaler_mean_pr_auc": {
+    "quantile": 0.6629904617577306,
+    "standard": 0.5917358802376538
+  },
+  "stem": "5year"
+}
