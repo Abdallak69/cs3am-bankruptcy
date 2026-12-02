@@ -280,6 +280,28 @@ def calibration_table(config: dict[str, Any]) -> pd.DataFrame:
     ]
 
 
+def shap_tables(config: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build the SHAP driver tables of both models (Section 9, Figure 4).
+
+    Args:
+        config: Parsed project configuration.
+
+    Returns:
+        The top ten drivers of each model side by side (ratio and mean
+        absolute SHAP value, rank 1 to 10), and the rank of each of the five
+        Altman inputs in each model.
+    """
+    top, altman = {}, {}
+    for model in MODELS:
+        summary = read_metrics(f"{MAIN_STEM}_{model}_shap", config)
+        drivers = pd.DataFrame(summary["drivers"]).sort_values("rank").head(10)
+        top[f"{model}_ratio"] = drivers["ratio"].to_numpy()
+        top[f"{model}_mean_abs_shap"] = drivers["mean_abs_shap"].to_numpy()
+        altman[model] = summary["altman_ranks"]
+    top_table = pd.DataFrame(top, index=pd.RangeIndex(1, 11, name="rank"))
+    return top_table, pd.DataFrame(altman).rename_axis("altman_input")
+
+
 def figure_two(predictions: pd.DataFrame) -> Any:
     """Draw Figure 2 from the 5year test predictions, uncalibrated scores.
 
@@ -429,6 +451,14 @@ def report_numbers(
             "",
             markdown(tables["calibration"]),
             "",
+            "## Section 9: SHAP drivers (5year training rows, seed 42 models)",
+            "",
+            markdown(tables["shap_top10"]),
+            "",
+            "Rank of each Altman input among the 64 ratios:",
+            "",
+            markdown(tables["shap_altman_ranks"]),
+            "",
             "## Figures",
             "",
             "- Figure 1: `results/figures/figure1_class_balance_missingness.png`",
@@ -464,6 +494,7 @@ def run_results(config: dict[str, Any] | None = None) -> list[Path]:
         "stability": stability_table(config),
         "calibration": calibration_table(config),
     }
+    tables["shap_top10"], tables["shap_altman_ranks"] = shap_tables(config)
     written = [
         write_metrics_json(
             {name: table_records(table) for name, table in tables.items()},

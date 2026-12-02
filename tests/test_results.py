@@ -116,6 +116,15 @@ def fake_run(tmp_path: Path) -> dict[str, Any]:
         metrics_dir / "5year_calibration_summary.json",
         {s: calibration for s in evaluate.SCORERS},
     )
+    for model in evaluate.MODELS:
+        drivers = [
+            {"ratio": f, "mean_abs_shap": 1.0 / (i + 1), "rank": i + 1, "altman": False}
+            for i, f in enumerate(FEATURES)
+        ]
+        write_json(
+            metrics_dir / f"5year_{model}_shap.json",
+            {"drivers": drivers, "altman_ranks": {"Attr3": 3, "Attr6": 6}},
+        )
     write_json(metrics_dir / "5year_xgboost_frozen.json", {"params": {}, "n_trees": 1})
     write_json(
         metrics_dir / "5year_mlp_frozen.json",
@@ -162,6 +171,7 @@ def test_run_results_writes_tables_figures_and_report_numbers(
     assert len(tables["scorers"]) == len(evaluate.SCORERS)
     text = written[-1].read_text()
     assert "| xgboost |" in text and "H2" in text
+    assert len(tables["shap_top10"]) == 10
 
 
 def test_load_test_output_needs_the_test_run(tmp_path: Path) -> None:
