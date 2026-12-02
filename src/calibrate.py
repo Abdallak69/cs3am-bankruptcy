@@ -409,6 +409,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Platt calibration and thresholds.")
     parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    # cv_folds and load_file log every fold and file; keep the output readable.
+    for noisy in ("src.split", "src.load"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     for path in run_calibration(config=load_config()):
         logger.info("wrote %s", path.relative_to(REPO_ROOT))
 
