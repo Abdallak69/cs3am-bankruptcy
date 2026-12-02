@@ -5,7 +5,7 @@ Group coursework for CS3AM (Artificial Intelligence and Machine Learning), Unive
 The project tests whether XGBoost and a PyTorch neural network predict corporate bankruptcy one year ahead better than the Altman Z' score. Both models are compared against five scorers in total: original Z', refitted Z', logistic regression on all 64 ratios, XGBoost and an MLP.
 
 **Team:** Abdalla, Cameron and Zack
-**Deadline:** Fri 4 Dec 2026, noon (group submission on Thu 2 Dec)
+**Deadline:** Fri 4 Dec 2026, noon (group submission on Thu 3 Dec)
 
 ## Dataset
 
@@ -38,11 +38,30 @@ Seeds, paths, published raw counts, split and cross validation settings live in 
 
 ## How to run
 
-Run the notebooks in order:
+torch and xgboost each ship their own OpenMP runtime, and on macOS the two clash when both are loaded in one process (a hang or a segmentation fault). Before anything that loads both, such as SHAP, the test run, `03_results.ipynb` or the full test suite, set one OpenMP thread in the same shell:
+
+```bash
+export OMP_NUM_THREADS=1
+```
+
+`tests/conftest.py` sets it for pytest. Start Jupyter from a shell where it is exported.
+
+The models are trained from the command line, from the repository root:
+
+```bash
+python -m src.xgb_model search   # 40 configurations on 5year, freeze the best
+python -m src.xgb_model final    # refit on 5year training rows, seeds 42 to 46
+python -m src.xgb_model e2       # frozen configuration on 1year to 4year, seed 42
+python -m src.mlp_model search   # 30 configurations, then the scaler choice
+python -m src.mlp_model final
+python -m src.mlp_model e2
+```
+
+Then run the notebooks in order:
 
 1. `notebooks/01_eda.ipynb`: exploratory data analysis
 2. `notebooks/02_models.ipynb`: training and cross validation for all five scorers
-3. `notebooks/03_results.ipynb`: final evaluation, figures and tables; reproduces every reported number from a clean environment
+3. `notebooks/03_results.ipynb`: results tables, Figures 2 and 3 and `results/REPORT_NUMBERS.md`; reproduces every reported number from a clean environment. It reads the saved files only, so it needs the freeze artifacts (models, calibrators, thresholds, stability), the SHAP output and the single test run's `results/test/`; it never scores the test set
 
 Outputs are written to `results/` (metrics as JSON, figures as PNG).
 
@@ -58,17 +77,21 @@ src/preprocess.py    preprocessing pipeline
 src/baselines.py     original Z', refitted Z', logistic regression
 src/xgb_model.py     XGBoost
 src/mlp_model.py     PyTorch MLP
-src/evaluate.py      metrics, calibration, bootstrap, hypothesis tests
-src/explain.py       SHAP
+src/evaluate.py      metrics, bootstrap, hypothesis tests, single test run
+src/calibrate.py     Platt calibration and cost thresholds
+src/figures.py       Figures 2 and 3
+src/explain.py       SHAP and Figure 4
+src/eda.py           exploratory data analysis and Figure 1
+src/results.py       results tables, figures and REPORT_NUMBERS.md from saved files
 notebooks/           01_eda, 02_models, 03_results
-results/             metrics and figures
-tests/               raw count, loader, split, test indices guard and config checks
+results/             models, out of fold predictions, calibration, test output, metrics, figures
+tests/               unit and leakage tests for every module in src/
 docs/decision_log.md decisions and reasons
 ```
 
 ## Rules
 
-1. Only `evaluate.py` reads the test indices. The test set is scored once, on Thu 26 Nov. Everything else loads data through `load_training_set`; no other module or notebook may call `split_file`, which can rebuild the test indices.
+1. Only `evaluate.py` reads the test indices. The test set is scored once, on Wed 2 Dec, at the `model_freeze` tag. Everything else loads data through `load_training_set`; no other module or notebook may call `split_file`, which can rebuild the test indices.
 2. Every transform, calibrator and cost threshold is fitted on training data only.
 3. The five data files are never pooled.
 4. All changes reach `main` through a pull request reviewed by Abdalla (or Cameron as deputy).

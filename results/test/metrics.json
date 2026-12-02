@@ -1,0 +1,272 @@
+{
+  "e1": {
+    "bankrupt": 82,
+    "delong": {
+      "mlp_vs_logistic": {
+        "p": 0.00046783828836937313,
+        "z": 3.4985255354385463
+      },
+      "mlp_vs_original_z": {
+        "p": 2.1145276783539155e-10,
+        "z": 6.352783833769745
+      },
+      "mlp_vs_refitted_z": {
+        "p": 3.817460156268224e-08,
+        "z": 5.499094731804649
+      },
+      "xgboost_vs_logistic": {
+        "p": 6.531233518426003e-06,
+        "z": 4.50841951837188
+      },
+      "xgboost_vs_mlp": {
+        "p": 0.009119223157205293,
+        "z": 2.607551950341173
+      },
+      "xgboost_vs_original_z": {
+        "p": 2.670550209934229e-12,
+        "z": 6.994053827124919
+      },
+      "xgboost_vs_refitted_z": {
+        "p": 3.988844987107689e-10,
+        "z": 6.254463592273464
+      }
+    },
+    "false_positive_rate": 0.05,
+    "h1": {
+      "mlp_minus_logistic": {
+        "comparator": "logistic",
+        "difference": 0.24624409379219514,
+        "high": 0.32898738806262834,
+        "hypothesis": "H1c",
+        "low": 0.15539170600344562,
+        "model": "mlp",
+        "passed": true
+      },
+      "mlp_minus_original_z": {
+        "comparator": "original_z",
+        "difference": 0.4828284473591798,
+        "high": 0.5632492461580233,
+        "hypothesis": "H1a",
+        "low": 0.38041439042092634,
+        "model": "mlp",
+        "passed": true
+      },
+      "mlp_minus_refitted_z": {
+        "comparator": "refitted_z",
+        "difference": 0.4408198977439116,
+        "high": 0.5220010312228884,
+        "hypothesis": "H1b",
+        "low": 0.3391829369697169,
+        "model": "mlp",
+        "passed": true
+      },
+      "xgboost_minus_logistic": {
+        "comparator": "logistic",
+        "difference": 0.34582868527581634,
+        "high": 0.42546413418113105,
+        "hypothesis": "H1c",
+        "low": 0.25236253434984607,
+        "model": "xgboost",
+        "passed": true
+      },
+      "xgboost_minus_original_z": {
+        "comparator": "original_z",
+        "difference": 0.582413038842801,
+        "high": 0.6592851935810433,
+        "hypothesis": "H1a",
+        "low": 0.4817913361934479,
+        "model": "xgboost",
+        "passed": true
+      },
+      "xgboost_minus_refitted_z": {
+        "comparator": "refitted_z",
+        "difference": 0.5404044892275328,
+        "high": 0.6118734722338887,
+        "hypothesis": "H1b",
+        "low": 0.4462467151745478,
+        "model": "xgboost",
+        "passed": true
+      }
+    },
+    "h2": {
+      "difference": 0.0995845914836212,
+      "high": 0.15799091875072813,
+      "low": 0.04470707298109005,
+      "margin": 0.05,
+      "passed": true,
+      "verdict": "xgboost better"
+    },
+    "n_rows": 1170,
+    "scorers": {
+      "logistic": {
+        "bankrupt_share": 0.07008547008547009,
+        "brier": 0.047755052323525705,
+        "expected_cost": {
+          "5": 0.19487179487179487,
+          "10": 0.252991452991453,
+          "20": 0.43162393162393164,
+          "50": 0.6247863247863248
+        },
+        "pr_auc": 0.49525309597278855,
+        "pr_auc_over_share": 7.066416125465397,
+        "precision_at_fpr": 0.47058823529411764,
+        "recall_at_fpr": 0.5853658536585366,
+        "roc_auc": 0.8876995157819225
+      },
+      "mlp": {
+        "bankrupt_share": 0.07008547008547009,
+        "brier": 0.031783985498092235,
+        "expected_cost": {
+          "5": 0.14786324786324787,
+          "10": 0.2170940170940171,
+          "20": 0.3435897435897436,
+          "50": 0.6170940170940171
+        },
+        "pr_auc": 0.7414971897649837,
+        "pr_auc_over_share": 10.579898927134524,
+        "precision_at_fpr": 0.5344827586206896,
+        "recall_at_fpr": 0.7560975609756098,
+        "roc_auc": 0.9298332137733141
+      },
+      "original_z": {
+        "bankrupt_share": 0.07008547008547009,
+        "brier": 0.06131483870510339,
+        "expected_cost": {
+          "5": 0.2717948717948718,
+          "10": 0.45384615384615384,
+          "20": 0.7427350427350428,
+          "50": 0.9299145299145299
+        },
+        "pr_auc": 0.2586687424058039,
+        "pr_auc_over_share": 3.6907613245706163,
+        "precision_at_fpr": 0.3493975903614458,
+        "recall_at_fpr": 0.35365853658536583,
+        "roc_auc": 0.730395893113343
+      },
+      "refitted_z": {
+        "bankrupt_share": 0.07008547008547009,
+        "brier": 0.058739218287068025,
+        "expected_cost": {
+          "5": 0.2547008547008547,
+          "10": 0.3811965811965812,
+          "20": 0.6085470085470085,
+          "50": 1.0427350427350428
+        },
+        "pr_auc": 0.3006772920210721,
+        "pr_auc_over_share": 4.290151605666516,
+        "precision_at_fpr": 0.36470588235294116,
+        "recall_at_fpr": 0.3780487804878049,
+        "roc_auc": 0.7978277439024389
+      },
+      "xgboost": {
+        "bankrupt_share": 0.07008547008547009,
+        "brier": 0.024379578443479252,
+        "expected_cost": {
+          "5": 0.1,
+          "10": 0.15897435897435896,
+          "20": 0.21965811965811965,
+          "50": 0.3871794871794872
+        },
+        "pr_auc": 0.8410817812486049,
+        "pr_auc_over_share": 12.000801025132533,
+        "precision_at_fpr": 0.5573770491803278,
+        "recall_at_fpr": 0.8292682926829268,
+        "roc_auc": 0.9644458393113342
+      }
+    }
+  },
+  "e2": {
+    "1year": {
+      "mlp": {
+        "bankrupt_share": 0.038876889848812095,
+        "pr_auc": 0.5698166238787277,
+        "pr_auc_over_share": 14.65694982532505,
+        "roc_auc": 0.8630045776113191
+      },
+      "xgboost": {
+        "bankrupt_share": 0.038876889848812095,
+        "pr_auc": 0.6830749940339339,
+        "pr_auc_over_share": 17.570206790983967,
+        "roc_auc": 0.951879594950756
+      }
+    },
+    "2year": {
+      "mlp": {
+        "bankrupt_share": 0.03966286564204264,
+        "pr_auc": 0.7516016901419641,
+        "pr_auc_over_share": 18.949757612704268,
+        "roc_auc": 0.9410041300980898
+      },
+      "xgboost": {
+        "bankrupt_share": 0.03966286564204264,
+        "pr_auc": 0.7613202187057406,
+        "pr_auc_over_share": 19.194786014118485,
+        "roc_auc": 0.9403781621063501
+      }
+    },
+    "3year": {
+      "mlp": {
+        "bankrupt_share": 0.04750479846449136,
+        "pr_auc": 0.769192441707548,
+        "pr_auc_over_share": 16.19188937897505,
+        "roc_auc": 0.9505839248912297
+      },
+      "xgboost": {
+        "bankrupt_share": 0.04750479846449136,
+        "pr_auc": 0.7341294914571757,
+        "pr_auc_over_share": 15.45379656764398,
+        "roc_auc": 0.9666844770119329
+      }
+    },
+    "4year": {
+      "mlp": {
+        "bankrupt_share": 0.05303810504634397,
+        "pr_auc": 0.6048779228046486,
+        "pr_auc_over_share": 11.404591515404151,
+        "roc_auc": 0.8974643247438192
+      },
+      "xgboost": {
+        "bankrupt_share": 0.05303810504634397,
+        "pr_auc": 0.763678776528702,
+        "pr_auc_over_share": 14.398681398240187,
+        "roc_auc": 0.9598346505329511
+      }
+    },
+    "5year": {
+      "mlp": {
+        "bankrupt_share": 0.07008547008547009,
+        "pr_auc": 0.7414971897649837,
+        "pr_auc_over_share": 10.579898927134524,
+        "roc_auc": 0.9298332137733141
+      },
+      "xgboost": {
+        "bankrupt_share": 0.07008547008547009,
+        "pr_auc": 0.8410817812486049,
+        "pr_auc_over_share": 12.000801025132533,
+        "roc_auc": 0.9644458393113342
+      }
+    }
+  },
+  "h3": {
+    "mlp": {
+      "difference": 0.06682863616199497,
+      "high": 0.1315327824877857,
+      "low": 0.004159505721815199,
+      "passed": true,
+      "pr_auc_over_share_1year": 14.65694982532505,
+      "pr_auc_over_share_5year": 10.579898927134524,
+      "roc_auc_1year": 0.8630045776113191,
+      "roc_auc_5year": 0.9298332137733141
+    },
+    "xgboost": {
+      "difference": 0.012566244360578183,
+      "high": 0.05083904203038431,
+      "low": -0.02165491603415036,
+      "passed": false,
+      "pr_auc_over_share_1year": 17.570206790983967,
+      "pr_auc_over_share_5year": 12.000801025132533,
+      "roc_auc_1year": 0.951879594950756,
+      "roc_auc_5year": 0.9644458393113342
+    }
+  }
+}

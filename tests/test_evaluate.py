@@ -392,3 +392,60 @@ def test_score_test_set_runs_on_fake_models(rng: np.random.Generator) -> None:
         evaluate.score_test_set(
             models, {"xgboost": calibrators["xgboost"]}, thresholds, frame, config
         )
+
+
+@dataclass
+class ColumnScorer:
+    """Picklable stand in for a final model: scores one ratio, sign by seed."""
+
+    column: str
+    sign: float
+
+    def score(self, x: pd.DataFrame) -> np.ndarray:
+        return self.sign * x[self.column].fillna(0).to_numpy(dtype=float)
+
+
+def test_seed_model_path_matches_both_model_modules() -> None:
+    import src.mlp_model as mlp_model
+    import src.xgb_model as xgb_model
+
+    for seed in CONFIG["seeds"]["models"]:
+        assert evaluate.seed_model_path(
+            "5year", "xgboost", seed, CONFIG
+        ) == xgb_model.model_path("5year", seed, CONFIG)
+        assert evaluate.seed_model_path(
+            "5year", "mlp", seed, CONFIG
+        ) == mlp_model.model_path("5year", seed, CONFIG)
+
+
+def test_seed_stability_scores_training_rows_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = json.loads(json.dumps(CONFIG))
+    config["paths"]["models_dir"] = (tmp_path / "models").as_posix()
+    config["paths"]["metrics_dir"] = (tmp_path / "metrics").as_posix()
+    (tmp_path / "models").mkdir()
+    for number, seed in enumerate(config["seeds"]["models"]):
+        model = ColumnScorer(FEATURES[number], -1.0)
+        evaluate.joblib.dump(
+            model, evaluate.seed_model_path("5year", "xgboost", seed, config)
+        )
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the test set must not be read")
+
+    monkeypatch.setattr(evaluate, "load_test_set", refuse)
+    monkeypatch.setattr(evaluate, "frozen_test_indices_path", refuse)
+
+    summary = evaluate.seed_stability("5year", "xgboost", config)
+
+    training = load_training_set("5year", config)
+    assert summary["n_rows"] == len(training)
+    assert sorted(summary["per_seed"]) == [str(s) for s in config["seeds"]["models"]]
+    pr = [entry["pr_auc"] for entry in summary["per_seed"].values()]
+    assert summary["mean"]["pr_auc"] == pytest.approx(np.mean(pr))
+    assert summary["std"]["pr_auc"] == pytest.approx(np.std(pr, ddof=1))
+    saved = json.loads(
+        (tmp_path / "metrics" / "5year_xgboost_stability.json").read_text()
+    )
+    assert saved["per_seed"] == summary["per_seed"]

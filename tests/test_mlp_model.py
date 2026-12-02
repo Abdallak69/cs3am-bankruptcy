@@ -5,18 +5,28 @@ A median imputer stands in for the project preprocessor, which is not written
 yet, and the epoch limits are cut so the tests run in seconds."""
 
 import copy
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any
+
+import joblib
 
 import numpy as np
 import pandas as pd
 import pytest
 from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import QuantileTransformer, StandardScaler
 from torch import nn
 
 import src.mlp_model as mlp
 from src.config import load_config
-from src.evaluate import validate_oof_predictions
-from src.load import FEATURES
+from src.evaluate import (
+    cv_metrics,
+    frozen_model_path,
+    load_oof_predictions,
+    validate_oof_predictions,
+)
+from src.load import FEATURES, LABEL
 from src.split import cv_folds, load_training_set
 
 CONFIG = load_config()
@@ -184,3 +194,90 @@ def test_final_models_cover_every_seed() -> None:
     scores = {seed: model.score(training[FEATURES]) for seed, model in models.items()}
     assert all(len(s) == len(training) for s in scores.values())
     assert not np.array_equal(scores[42], scores[43])
+
+
+def tmp_config(tmp_path: Path) -> dict[str, Any]:
+    """Return FAST with two configurations and every output under tmp_path."""
+    config = copy.deepcopy(FAST)
+    config["mlp"].update(n_configurations=2, max_epochs=3, patience=1)
+    config["paths"]["metrics_dir"] = (tmp_path / "metrics").as_posix()
+    config["paths"]["models_dir"] = (tmp_path / "models").as_posix()
+    config["paths"]["oof_predictions_pattern"] = (
+        tmp_path / "oof" / "{stem}_{scorer}.csv"
+    ).as_posix()
+    return config
+
+
+def test_make_scaler_gives_standard_or_quantile_to_normal() -> None:
+    assert isinstance(mlp.make_scaler("standard", 42), StandardScaler)
+    quantile = mlp.make_scaler("quantile", 42)
+    assert isinstance(quantile, QuantileTransformer)
+    assert quantile.output_distribution == "normal"
+    with pytest.raises(ValueError):
+        mlp.make_scaler("robust", 42)
+
+
+def test_search_freezes_the_better_scaler_and_saves_its_predictions(
+    tmp_path: Path,
+) -> None:
+    config = tmp_config(tmp_path)
+
+    frozen = mlp.run_search(STEM, median_imputer, config)
+
+    chosen = frozen["scaler_mean_pr_auc"]
+    assert frozen["scaler"] in mlp.SCALERS
+    if chosen["quantile"] > chosen["standard"]:
+        assert frozen["scaler"] == "quantile"
+    else:
+        assert frozen["scaler"] == "standard"
+    assert frozen["n_epochs"] == mlp.median_epoch(frozen["best_epoch_per_fold"])
+    assert mlp.load_frozen(STEM, config) == frozen
+    assert mlp.metrics_path(f"{STEM}_mlp_search", config).exists()
+    assert mlp.metrics_path(f"{STEM}_mlp_cv", config).exists()
+    saved = load_oof_predictions(STEM, "mlp", config)
+    validate_oof_predictions(saved, STEM, config)
+    assert cv_metrics(saved)["mean"]["pr_auc"] == pytest.approx(frozen["mean_pr_auc"])
+    assert frozen["mean_pr_auc"] == pytest.approx(chosen[frozen["scaler"]])
+
+
+def test_seed_42_model_is_saved_where_evaluate_loads_it_and_scores_raw_ratios(
+    tmp_path: Path,
+) -> None:
+    config = tmp_config(tmp_path)
+    frozen = {"params": asdict(PARAMS), "n_epochs": 2, "scaler": "quantile"}
+    ratios = load_training_set(STEM, config)[FEATURES]
+
+    paths = mlp.fit_final(STEM, frozen, [42, 43], median_imputer, config)
+    loaded = joblib.load(paths[0])
+    scores = loaded.score(ratios)  # raw ratios only, no labels
+
+    assert paths[0] == frozen_model_path(STEM, "mlp", config)
+    assert paths[0] == mlp.model_path(STEM, 42, config)
+    assert paths[1].name == f"{STEM}_mlp_seed43.joblib"
+    assert isinstance(loaded, mlp.FittedMLP)
+    assert isinstance(loaded.scaler, QuantileTransformer)
+    assert scores.shape == (len(ratios),)
+    assert np.isfinite(scores).all()
+
+
+def test_e2_refit_uses_the_frozen_epochs_on_each_files_own_training_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = tmp_config(tmp_path)
+    frozen = {"params": asdict(PARAMS), "n_epochs": 3, "scaler": "standard"}
+    seen = []
+    original = mlp.fit_final_models
+
+    def recording(training: pd.DataFrame, *args: Any, **kwargs: Any) -> Any:
+        seen.append((training, args[2], kwargs["scaler"], list(kwargs["seeds"])))
+        return original(training, *args, **kwargs)
+
+    monkeypatch.setattr(mlp, "fit_final_models", recording)
+    mlp.fit_final("1year", frozen, [42], median_imputer, config)
+
+    training, n_epochs, scaler, seeds = seen[0]
+    expected = load_training_set("1year", config)
+    assert training.index.equals(expected.index)
+    assert training[LABEL].equals(expected[LABEL])
+    assert (n_epochs, scaler, seeds) == (3, "standard", [42])
+    assert frozen_model_path("1year", "mlp", config).exists()

@@ -19,7 +19,11 @@ matplotlib.use("Agg")
 import src.baselines as baselines  # noqa: E402
 import src.calibrate as calibrate  # noqa: E402
 from src.config import load_config  # noqa: E402
-from src.evaluate import SCORERS, save_oof_predictions  # noqa: E402
+from src.evaluate import (  # noqa: E402
+    SCORERS,
+    load_thresholds,
+    save_oof_predictions,
+)
 
 CONFIG = load_config()
 STEM = "5year"
@@ -43,6 +47,7 @@ def oof() -> dict[str, pd.DataFrame]:
 def tmp_config(tmp_path: Path) -> dict[str, Any]:
     config = copy.deepcopy(CONFIG)
     config["paths"]["results_dir"] = str(tmp_path)
+    config["paths"]["metrics_dir"] = str(tmp_path / "metrics")
     config["paths"]["oof_predictions_pattern"] = str(
         tmp_path / "oof" / "{stem}_{scorer}.csv"
     )
@@ -139,3 +144,25 @@ def test_reliability_diagram_saves_a_png(
     path = calibrate.save_figure(figure, "reliability_test", tmp_config)
 
     assert path.is_file() and path.suffix == ".png"
+
+
+def test_run_calibration_writes_calibrators_thresholds_summary_and_figure(
+    oof: dict[str, pd.DataFrame], tmp_config: dict[str, Any]
+) -> None:
+    with pytest.raises(FileNotFoundError):
+        calibrate.run_calibration(STEM, tmp_config)
+    for scorer in SCORERS:
+        source = oof["original_z"] if scorer == "original_z" else oof["logistic"]
+        save_oof_predictions(source.assign(scorer=scorer), STEM, tmp_config)
+
+    written = calibrate.run_calibration(STEM, tmp_config)
+
+    names = sorted(path.name for path in written)
+    expected = [f"{STEM}_{s}_platt.json" for s in SCORERS]
+    expected += [f"{STEM}_{s}_thresholds.json" for s in SCORERS]
+    expected += [f"{STEM}_calibration_summary.json", f"reliability_{STEM}.png"]
+    assert names == sorted(expected)
+    assert all(path.is_file() for path in written)
+    for scorer in SCORERS:
+        thresholds = load_thresholds(STEM, scorer, tmp_config)
+        assert sorted(thresholds) == sorted(CONFIG["cost_ratios"])

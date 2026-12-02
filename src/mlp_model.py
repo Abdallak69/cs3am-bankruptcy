@@ -17,36 +17,65 @@ fold's fitting rows for early stopping. The preprocessor and scaler are
 fitted on the remaining 85%, so the early stopping rows are scored like
 unseen data and the fold being scored is never touched.
 
-Settings for the search live under mlp in config.yaml. Nothing is saved
-here; save_oof_predictions in evaluate.py does that.
+Settings for the search live under mlp in config.yaml. The workflow has three
+commands, run from the repository root, like xgb_model.py:
+
+    python -m src.mlp_model search   tune on 5year, choose the scaler, save
+                                     the out of fold predictions and freeze
+    python -m src.mlp_model final    refit on the 5year training set, five seeds
+    python -m src.mlp_model e2       refit the frozen configuration on the other
+                                     four files, seed 42, no retuning
+
+The scaler after the preprocessor is StandardScaler by default. After the
+search, the winning configuration is also run with a QuantileTransformer to
+normal on the same folds, and the better mean PR AUC is kept (plan Section 4,
+preprocessing step 6; a tie keeps StandardScaler). The seed 42 model of each
+file is saved to evaluate.frozen_model_path ({stem}_mlp.joblib); seeds 43 to
+46 go to {stem}_mlp_seed{seed}.joblib as stability evidence only.
 
 Owner: Zack.
 """
 
+import argparse
+import json
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import torch
 from sklearn.base import TransformerMixin
 from sklearn.metrics import average_precision_score
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import QuantileTransformer, StandardScaler
 from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
 from src.baselines import oof_scores
-from src.config import load_config
-from src.evaluate import cv_metrics
-from src.load import LABEL
-from src.split import inner_split
+from src.config import REPO_ROOT, load_config
+from src.evaluate import (
+    cv_metrics,
+    frozen_model_path,
+    save_oof_predictions,
+    write_metrics_json,
+)
+from src.load import FEATURES, LABEL
+from src.preprocess import make_preprocessor
+from src.split import inner_split, load_training_set
 
 logger = logging.getLogger(__name__)
 
 Preprocessor = Callable[[], TransformerMixin]
+
+SCORER: str = "mlp"
+# The file the configuration is tuned on; the other four only reuse it.
+MAIN_STEM: str = "5year"
+# Scalers applied after the preprocessor; the first is the default.
+SCALERS: tuple[str, ...] = ("standard", "quantile")
 
 
 @dataclass(frozen=True)
@@ -237,26 +266,53 @@ def train_network(
     return network, best_epoch
 
 
+def make_scaler(scaler: str, seed: int) -> TransformerMixin:
+    """Build an unfitted scaler for the preprocessed columns.
+
+    Args:
+        scaler: "standard" for StandardScaler, or "quantile" for a
+            QuantileTransformer to a normal distribution.
+        seed: Seed for the QuantileTransformer's subsample of rows.
+
+    Returns:
+        The unfitted scaler.
+
+    Raises:
+        ValueError: If scaler is not one of SCALERS.
+    """
+    if scaler == "standard":
+        return StandardScaler()
+    if scaler == "quantile":
+        return QuantileTransformer(output_distribution="normal", random_state=seed)
+    raise ValueError(f"scaler must be one of {SCALERS}, not {scaler!r}")
+
+
 def fit_transformers(
-    preprocessor: Preprocessor, x: pd.DataFrame, y: pd.Series
-) -> tuple[TransformerMixin, StandardScaler]:
-    """Fit a new preprocessor and a StandardScaler on the given rows only.
+    preprocessor: Preprocessor,
+    x: pd.DataFrame,
+    y: pd.Series,
+    scaler: str = "standard",
+    seed: int = 42,
+) -> tuple[TransformerMixin, TransformerMixin]:
+    """Fit a new preprocessor and a scaler on the given rows only.
 
     Args:
         preprocessor: Returns a new unfitted preprocessing transformer.
         x: Ratios of the rows to fit on.
         y: Their labels.
+        scaler: One of SCALERS; StandardScaler by default.
+        seed: Seed for the QuantileTransformer, normally the nominated seed.
 
     Returns:
         The fitted preprocessor and scaler.
     """
     transformer = preprocessor().fit(x, y)
-    scaler = StandardScaler().fit(transformer.transform(x))
-    return transformer, scaler
+    fitted_scaler = make_scaler(scaler, seed).fit(transformer.transform(x))
+    return transformer, fitted_scaler
 
 
 def transform(
-    transformer: TransformerMixin, scaler: StandardScaler, x: pd.DataFrame
+    transformer: TransformerMixin, scaler: TransformerMixin, x: pd.DataFrame
 ) -> np.ndarray:
     """Apply a fitted preprocessor and scaler.
 
@@ -266,7 +322,7 @@ def transform(
         x: Ratios to transform.
 
     Returns:
-        The preprocessed, standardised rows as a float32 array.
+        The preprocessed, scaled rows as a float32 array.
     """
     return scaler.transform(transformer.transform(x)).astype(np.float32)
 
@@ -276,6 +332,7 @@ def oof_mlp(
     preprocessor: Preprocessor,
     params: MLPParams,
     config: dict[str, Any] | None = None,
+    scaler: str = "standard",
 ) -> tuple[pd.DataFrame, list[int]]:
     """Make the out of fold predictions of one MLP configuration.
 
@@ -289,6 +346,7 @@ def oof_mlp(
         preprocessor: Returns a new unfitted preprocessing transformer.
         params: The configuration.
         config: Parsed project configuration. Read from config.yaml if None.
+        scaler: One of SCALERS; StandardScaler by default.
 
     Returns:
         The out of fold predictions in PREDICTION_COLUMNS, scorer mlp, with
@@ -304,20 +362,20 @@ def oof_mlp(
         fit_x: pd.DataFrame, fit_y: pd.Series, score_x: pd.DataFrame
     ) -> np.ndarray:
         train_ids, stop_ids = inner_split(fit_x.assign(**{LABEL: fit_y}), config)
-        transformer, scaler = fit_transformers(
-            preprocessor, fit_x.loc[train_ids], fit_y.loc[train_ids]
+        transformer, fitted_scaler = fit_transformers(
+            preprocessor, fit_x.loc[train_ids], fit_y.loc[train_ids], scaler, seed
         )
         network, best_epoch = train_network(
-            transform(transformer, scaler, fit_x.loc[train_ids]),
+            transform(transformer, fitted_scaler, fit_x.loc[train_ids]),
             fit_y.loc[train_ids].to_numpy(),
             params,
             seed,
             config,
-            stop_x=transform(transformer, scaler, fit_x.loc[stop_ids]),
+            stop_x=transform(transformer, fitted_scaler, fit_x.loc[stop_ids]),
             stop_y=fit_y.loc[stop_ids].to_numpy(),
         )
         best_epochs.append(best_epoch)
-        return predict_logits(network, transform(transformer, scaler, score_x))
+        return predict_logits(network, transform(transformer, fitted_scaler, score_x))
 
     predictions = oof_scores(stem, "mlp", fit_and_score, config)
     return predictions, best_epochs
@@ -435,11 +493,14 @@ class FittedMLP:
     """A final MLP with the preprocessor and scaler it was trained behind."""
 
     transformer: TransformerMixin
-    scaler: StandardScaler
+    scaler: TransformerMixin
     network: nn.Sequential
 
     def score(self, x: pd.DataFrame) -> np.ndarray:
         """Return the logit risk score of each row of raw ratios.
+
+        Used by evaluate.run_test and explain.run_shap; it never reads the
+        test indices and needs no labels.
 
         Args:
             x: Raw ratios, Attr1 to Attr64.
@@ -457,6 +518,8 @@ def fit_final_models(
     n_epochs: int,
     features: list[str],
     config: dict[str, Any] | None = None,
+    scaler: str = "standard",
+    seeds: Sequence[int] | None = None,
 ) -> dict[int, FittedMLP]:
     """Refit the chosen configuration on all training rows, once per seed.
 
@@ -472,19 +535,250 @@ def fit_final_models(
         n_epochs: Epochs to train each network for.
         features: Ratio columns to use, normally FEATURES from load.py.
         config: Parsed project configuration. Read from config.yaml if None.
+        scaler: One of SCALERS; StandardScaler by default.
+        seeds: Seeds to train on. seeds.models from config.yaml if None.
 
     Returns:
-        One FittedMLP per seed in seeds.models, keyed by seed.
+        One FittedMLP per seed, keyed by seed.
     """
     if config is None:
         config = load_config()
+    if seeds is None:
+        seeds = config["seeds"]["models"]
     x, y = training[features], training[LABEL]
-    transformer, scaler = fit_transformers(preprocessor, x, y)
-    train_x = transform(transformer, scaler, x)
+    transformer, fitted_scaler = fit_transformers(
+        preprocessor, x, y, scaler, config["seeds"]["nominated"]
+    )
+    train_x = transform(transformer, fitted_scaler, x)
     models = {}
-    for seed in config["seeds"]["models"]:
+    for seed in seeds:
         network, _ = train_network(
             train_x, y.to_numpy(), params, seed, config, n_epochs=n_epochs
         )
-        models[seed] = FittedMLP(transformer, scaler, network)
+        models[seed] = FittedMLP(transformer, fitted_scaler, network)
     return models
+
+
+def metrics_path(name: str, config: dict[str, Any]) -> Path:
+    """Locate a JSON file in the metrics folder.
+
+    Args:
+        name: File name without extension, e.g. 5year_mlp_frozen.
+        config: Parsed project configuration.
+
+    Returns:
+        The path of the file, which may not exist yet.
+    """
+    return REPO_ROOT / config["paths"]["metrics_dir"] / f"{name}.json"
+
+
+def model_path(stem: str, seed: int, config: dict[str, Any]) -> Path:
+    """Locate the saved model of one file and seed.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        seed: Seed the network was trained with.
+        config: Parsed project configuration.
+
+    Returns:
+        The path of the joblib file, which may not exist yet:
+        evaluate.frozen_model_path ({stem}_mlp.joblib) for the nominated
+        seed, which evaluate.py and explain.py load, and
+        {stem}_mlp_seed{seed}.joblib for the other seeds.
+    """
+    if seed == config["seeds"]["nominated"]:
+        return frozen_model_path(stem, SCORER, config)
+    return REPO_ROOT / config["paths"]["models_dir"] / f"{stem}_mlp_seed{seed}.joblib"
+
+
+def run_search(
+    stem: str,
+    preprocessor: Preprocessor = make_preprocessor,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Tune on one file, choose the scaler, save the predictions and freeze.
+
+    Runs search_mlp with StandardScaler and saves its table to
+    <stem>_mlp_search.json. The winning configuration is then run again on
+    the same folds with the QuantileTransformer, and the scaler with the
+    higher mean PR AUC is kept; on a tie StandardScaler stays. The out of
+    fold predictions of the kept scaler are saved, its cross validation
+    metrics go to <stem>_mlp_cv.json, and its median best epoch becomes the
+    fixed epoch count of every later refit.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        preprocessor: Returns a new unfitted preprocessing transformer.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        The frozen configuration: stem, params, scaler, n_epochs, the best
+        epoch of each fold, the mean PR AUC of each scaler and the mean PR
+        AUC kept. Also written to <stem>_mlp_frozen.json.
+    """
+    if config is None:
+        config = load_config()
+    params, table, _, _ = search_mlp(stem, preprocessor, config)
+    write_metrics_json(
+        {"results": table.to_dict(orient="records")}, f"{stem}_mlp_search", config
+    )
+    best = int(table["mean_pr_auc"].idxmax())
+
+    quantile_predictions, quantile_best_epochs = oof_mlp(
+        stem, preprocessor, params, config, scaler="quantile"
+    )
+    scaler_pr_auc = {
+        "standard": float(table.loc[best, "mean_pr_auc"]),
+        "quantile": cv_metrics(quantile_predictions)["mean"]["pr_auc"],
+    }
+    if scaler_pr_auc["quantile"] > scaler_pr_auc["standard"]:
+        scaler = "quantile"
+        predictions, best_epochs = quantile_predictions, quantile_best_epochs
+    else:
+        scaler = "standard"
+        # search_mlp keeps only the median best epoch; this rerun (identical,
+        # as the seed is fixed) records the best epoch of each fold.
+        predictions, best_epochs = oof_mlp(stem, preprocessor, params, config)
+    n_epochs = median_epoch(best_epochs)
+    save_oof_predictions(predictions, stem, config)
+    summary = cv_metrics(predictions)
+    write_metrics_json(summary, f"{stem}_mlp_cv", config)
+
+    frozen = {
+        "stem": stem,
+        "configuration": best,
+        "params": asdict(params),
+        "scaler": scaler,
+        "n_epochs": n_epochs,
+        "best_epoch_per_fold": best_epochs,
+        "scaler_mean_pr_auc": scaler_pr_auc,
+        "mean_pr_auc": summary["mean"]["pr_auc"],
+        "mean_roc_auc": summary["mean"]["roc_auc"],
+    }
+    write_metrics_json(frozen, f"{stem}_mlp_frozen", config)
+    logger.info(
+        "%s: froze configuration %d with the %s scaler and %d epochs, mean PR AUC "
+        "%.4f (standard %.4f, quantile %.4f)",
+        stem,
+        best,
+        scaler,
+        n_epochs,
+        frozen["mean_pr_auc"],
+        scaler_pr_auc["standard"],
+        scaler_pr_auc["quantile"],
+    )
+    return frozen
+
+
+def load_frozen(stem: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read the frozen configuration written by run_search.
+
+    Args:
+        stem: File name of the file it was tuned on, e.g. 5year.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        The frozen configuration, with params, scaler and n_epochs.
+
+    Raises:
+        FileNotFoundError: If the search has not been run yet.
+    """
+    if config is None:
+        config = load_config()
+    path = metrics_path(f"{stem}_mlp_frozen", config)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} not found; run python -m src.mlp_model search first"
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def fit_final(
+    stem: str,
+    frozen: dict[str, Any],
+    seeds: Sequence[int],
+    preprocessor: Preprocessor = make_preprocessor,
+    config: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Refit the frozen configuration on a whole training set and save it.
+
+    The preprocessor and scaler are fitted on every training row of the
+    file and each network trains for exactly n_epochs, with no early
+    stopping. The test rows are not read.
+
+    Args:
+        stem: File name without extension, e.g. 5year, whose training rows
+            are used.
+        frozen: The frozen configuration from run_search or load_frozen.
+        seeds: Seeds to train and save.
+        preprocessor: Returns a new unfitted preprocessing transformer.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        The joblib files (model_path) holding each FittedMLP, in seed order.
+    """
+    if config is None:
+        config = load_config()
+    training = load_training_set(stem, config)
+    models = fit_final_models(
+        training,
+        preprocessor,
+        MLPParams(**frozen["params"]),
+        frozen["n_epochs"],
+        FEATURES,
+        config,
+        scaler=frozen["scaler"],
+        seeds=seeds,
+    )
+    paths = []
+    for seed, model in models.items():
+        path = model_path(stem, seed, config)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(model, path)
+        paths.append(path)
+        logger.info(
+            "%s seed %d: fitted on %d rows for %d epochs, saved %s",
+            stem,
+            seed,
+            len(training),
+            frozen["n_epochs"],
+            path.name,
+        )
+    return paths
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Run one of the commands described in the module docstring.
+
+    Args:
+        argv: Command line arguments. Read from sys.argv if None.
+    """
+    parser = argparse.ArgumentParser(description="PyTorch MLP, Model 2.")
+    parser.add_argument("command", choices=["search", "final", "e2"])
+    arguments = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    # cv_folds and load_file log every fold and file; keep the output readable.
+    for noisy in ("src.split", "src.load"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    config = load_config()
+    if arguments.command == "search":
+        run_search(MAIN_STEM, config=config)
+    elif arguments.command == "final":
+        frozen = load_frozen(MAIN_STEM, config)
+        fit_final(MAIN_STEM, frozen, config["seeds"]["models"], config=config)
+    else:
+        frozen = load_frozen(MAIN_STEM, config)
+        for stem in config["raw_counts"]:
+            if stem != MAIN_STEM:
+                fit_final(stem, frozen, [config["seeds"]["nominated"]], config=config)
+
+
+if __name__ == "__main__":
+    # Run through the imported module, so saved models pickle as
+    # src.mlp_model.FittedMLP rather than __main__.FittedMLP and load in
+    # evaluate.py and explain.py.
+    from src import mlp_model
+
+    mlp_model.main()

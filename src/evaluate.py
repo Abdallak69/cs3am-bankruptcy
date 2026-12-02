@@ -30,7 +30,7 @@ Test predictions, one CSV per file, have the columns row_id, label, scorer,
 score (as above) and probability, the Platt calibrated probability of
 bankruptcy (empty for the E2 files, which get rank metrics only).
 
-Owner: Abdalla (changes need Abdalla; Cameron as authorised deputy).
+Owner: Abdalla
 """
 
 import json
@@ -952,6 +952,75 @@ def frozen_model_path(stem: str, scorer: str, config: dict[str, Any]) -> Path:
         {stem}_{scorer}.joblib in paths.models_dir.
     """
     return REPO_ROOT / config["paths"]["models_dir"] / f"{stem}_{scorer}.joblib"
+
+
+def seed_model_path(stem: str, scorer: str, seed: int, config: dict[str, Any]) -> Path:
+    """Locate the final model of one file, scorer and seed.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        scorer: xgboost or mlp, the scorers trained on several seeds.
+        seed: Seed the model was trained with.
+        config: Parsed project configuration.
+
+    Returns:
+        frozen_model_path for the nominated seed, and
+        {stem}_{scorer}_seed{seed}.joblib in paths.models_dir otherwise.
+    """
+    if seed == config["seeds"]["nominated"]:
+        return frozen_model_path(stem, scorer, config)
+    return (
+        REPO_ROOT / config["paths"]["models_dir"] / f"{stem}_{scorer}_seed{seed}.joblib"
+    )
+
+
+def seed_stability(
+    stem: str, scorer: str, config: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Measure how much a model's fit varies with the seed, on training rows.
+
+    Each final model of seeds.models scores the training rows of the file it
+    was fitted on, and the rank metrics are summarised over the seeds. The
+    test set is never read (decision log, 2 Dec): this is stability
+    evidence only, and it measures the fit, not generalisation.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        scorer: xgboost or mlp.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        pr_auc and roc_auc for each seed, and their mean and sample standard
+        deviation over the seeds. Also written to
+        <stem>_<scorer>_stability.json.
+    """
+    if config is None:
+        config = load_config()
+    training = load_training_set(stem, config)
+    per_seed = {}
+    for seed in config["seeds"]["models"]:
+        model = joblib.load(seed_model_path(stem, scorer, seed, config))
+        metrics = rank_metrics(training[LABEL], model.score(training[FEATURES]))
+        per_seed[str(seed)] = {
+            "pr_auc": metrics["pr_auc"],
+            "roc_auc": metrics["roc_auc"],
+        }
+    summary: dict[str, Any] = {
+        "stem": stem,
+        "scorer": scorer,
+        "rows": "training",
+        "n_rows": len(training),
+        "per_seed": per_seed,
+    }
+    values = {
+        metric: [entry[metric] for entry in per_seed.values()]
+        for metric in ("pr_auc", "roc_auc")
+    }
+    summary["mean"] = {metric: float(np.mean(v)) for metric, v in values.items()}
+    # Sample standard deviation, as in cv_metrics.
+    summary["std"] = {metric: float(np.std(v, ddof=1)) for metric, v in values.items()}
+    write_metrics_json(summary, f"{stem}_{scorer}_stability", config)
+    return summary
 
 
 def run_output_dir(config: dict[str, Any]) -> Path:
