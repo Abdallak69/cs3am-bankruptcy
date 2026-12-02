@@ -77,11 +77,15 @@ src/preprocess.py    preprocessing pipeline
 src/baselines.py     original Z', refitted Z', logistic regression
 src/xgb_model.py     XGBoost
 src/mlp_model.py     PyTorch MLP
-src/evaluate.py      metrics, calibration, bootstrap, hypothesis tests
-src/explain.py       SHAP
+src/evaluate.py      metrics, bootstrap, hypothesis tests, single test run
+src/calibrate.py     Platt calibration and cost thresholds
+src/figures.py       Figures 2 and 3
+src/explain.py       SHAP and Figure 4
+src/eda.py           exploratory data analysis and Figure 1
+src/results.py       results tables, figures and REPORT_NUMBERS.md from saved files
 notebooks/           01_eda, 02_models, 03_results
-results/             metrics and figures
-tests/               raw count, loader, split, test indices guard and config checks
+results/             models, out of fold predictions, calibration, test output, metrics, figures
+tests/               unit and leakage tests for every module in src/
 docs/decision_log.md decisions and reasons
 ```
 
