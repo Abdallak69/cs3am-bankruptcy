@@ -32,22 +32,24 @@ Recall and precision at a false positive rate of 5%; costs per statement in fals
 
 ## H3 supporting numbers
 
-|  | roc_auc_5year | roc_auc_1year | pr_auc_over_share_5year | pr_auc_over_share_1year |
-|---|---|---|---|---|
-| xgboost | 0.9644 | 0.9519 | 12.0008 | 17.5702 |
-| mlp | 0.9298 | 0.8630 | 10.5799 | 14.6569 |
+PR AUC over the bankrupt share can reach 1 / share (14.3 on 5year, 25.7 on 1year), so it favours the file with fewer bankruptcies; raw and normalised PR AUC ((PR AUC - share) / (1 - share)) are on the same scale for both files.
+
+|  | roc_auc_5year | roc_auc_1year | pr_auc_over_share_5year | pr_auc_over_share_1year | pr_auc_5year | normalised_pr_auc_5year | pr_auc_1year | normalised_pr_auc_1year |
+|---|---|---|---|---|---|---|---|---|
+| xgboost | 0.9644 | 0.9519 | 12.0008 | 17.5702 | 0.8411 | 0.8291 | 0.6831 | 0.6703 |
+| mlp | 0.9298 | 0.8630 | 10.5799 | 14.6569 | 0.7415 | 0.7220 | 0.5698 | 0.5524 |
 
 ## DeLong tests of ROC AUC (two sided)
 
 |  | p | z |
 |---|---|---|
-| mlp_vs_logistic | 0.0005 | 3.4985 |
-| mlp_vs_original_z | 0.0000 | 6.3528 |
-| mlp_vs_refitted_z | 0.0000 | 5.4991 |
-| xgboost_vs_logistic | 0.0000 | 4.5084 |
+| mlp_vs_logistic | 0.0004678 | 3.4985 |
+| mlp_vs_original_z | 2.115e-10 | 6.3528 |
+| mlp_vs_refitted_z | 3.817e-08 | 5.4991 |
+| xgboost_vs_logistic | 6.531e-06 | 4.5084 |
 | xgboost_vs_mlp | 0.0091 | 2.6076 |
-| xgboost_vs_original_z | 0.0000 | 6.9941 |
-| xgboost_vs_refitted_z | 0.0000 | 6.2545 |
+| xgboost_vs_original_z | 2.671e-12 | 6.9941 |
+| xgboost_vs_refitted_z | 3.989e-10 | 6.2545 |
 
 ## Frozen configurations
 
@@ -64,27 +66,67 @@ Recall and precision at a false positive rate of 5%; costs per statement in fals
 | xgboost | 0.7568 | 0.0274 | 0.9509 | 0.0069 |
 | mlp | 0.6630 | 0.0319 | 0.9230 | 0.0158 |
 
+## Sections 5 and 6: search and training of each model
+
+Search PR AUC values are from the search runs (the MLP search used StandardScaler); the CV columns are the frozen configuration's run (the MLP with the quantile scaler).
+
+|  | configurations | best_weighted_pr_auc | best_unweighted_pr_auc | frozen_iterations | iterations_min_over_folds | iterations_max_over_folds | cv_pr_auc_mean | cv_pr_auc_std | cv_roc_auc_mean | cv_roc_auc_std |
+|---|---|---|---|---|---|---|---|---|---|---|
+| xgboost | 40 | 0.7534 | 0.7568 | 210 | 65 | 456 | 0.7568 | 0.0274 | 0.9509 | 0.0069 |
+| mlp | 30 | 0.5739 | 0.5917 | 84 | 41 | 201 | 0.6630 | 0.0319 | 0.9230 | 0.0158 |
+
+XGBoost, five best configurations:
+
+| configuration | class_weighting | colsample_bytree | learning_rate | max_depth | min_child_weight | subsample | mean_pr_auc | std_pr_auc |
+|---|---|---|---|---|---|---|---|---|
+| 12 | False | 0.7000 | 0.0300 | 6 | 1 | 0.8500 | 0.7568 | 0.0274 |
+| 3 | False | 1 | 0.0300 | 4 | 5 | 0.8500 | 0.7554 | 0.0291 |
+| 38 | True | 1 | 0.1000 | 6 | 5 | 0.8500 | 0.7534 | 0.0288 |
+| 36 | True | 0.7000 | 0.1000 | 4 | 10 | 0.8500 | 0.7528 | 0.0356 |
+| 39 | False | 1 | 0.0300 | 3 | 5 | 1 | 0.7528 | 0.0339 |
+
+MLP, five best configurations (StandardScaler):
+
+| configuration | class_weighting | n_layers | width | dropout | learning_rate | weight_decay | mean_pr_auc | std_pr_auc |
+|---|---|---|---|---|---|---|---|---|
+| 8 | False | 1 | 256 | 0.5000 | 0.0010 | 0.000861 | 0.5917 | 0.0472 |
+| 23 | False | 2 | 128 | 0.3000 | 0.0010 | 2.157e-05 | 0.5865 | 0.0478 |
+| 10 | False | 1 | 128 | 0.1000 | 0.0010 | 2.843e-05 | 0.5838 | 0.0519 |
+| 14 | False | 1 | 256 | 0.1000 | 0.0010 | 0.0003748 | 0.5836 | 0.0455 |
+| 2 | False | 3 | 128 | 0.1000 | 0.0010 | 5.516e-05 | 0.5836 | 0.0465 |
+
+XGBoost search on the committed run (Windows) and its clean rerun on the nominated Mac (same 40 draws):
+
+| configuration | committed | rerun_mac | committed_rank | rerun_mac_rank |
+|---|---|---|---|---|
+| 12 | 0.7568 | 0.7544 | 1 | 2 |
+| 3 | 0.7554 | 0.7532 | 2 | 3 |
+| 38 | 0.7534 | 0.7545 | 3 | 1 |
+| 36 | 0.7528 | 0.7489 | 4 | 6 |
+| 39 | 0.7528 | 0.7528 | 5 | 4 |
+| 23 | 0.7432 | 0.7508 | 12 | 5 |
+
 ## Appendix: E2 horizon results (test sets, rank metrics only)
 
-| stem / model | bankrupt_share | pr_auc | pr_auc_over_share | roc_auc |
-|---|---|---|---|---|
-| 5year / xgboost | 0.0701 | 0.8411 | 12.0008 | 0.9644 |
-| 5year / mlp | 0.0701 | 0.7415 | 10.5799 | 0.9298 |
-| 4year / xgboost | 0.0530 | 0.7637 | 14.3987 | 0.9598 |
-| 4year / mlp | 0.0530 | 0.6049 | 11.4046 | 0.8975 |
-| 3year / xgboost | 0.0475 | 0.7341 | 15.4538 | 0.9667 |
-| 3year / mlp | 0.0475 | 0.7692 | 16.1919 | 0.9506 |
-| 2year / xgboost | 0.0397 | 0.7613 | 19.1948 | 0.9404 |
-| 2year / mlp | 0.0397 | 0.7516 | 18.9498 | 0.9410 |
-| 1year / xgboost | 0.0389 | 0.6831 | 17.5702 | 0.9519 |
-| 1year / mlp | 0.0389 | 0.5698 | 14.6569 | 0.8630 |
-
-## Appendix: five seed stability (5year training rows, not test)
-
-|  | pr_auc_mean | pr_auc_std | roc_auc_mean | roc_auc_std | rows |
+| stem / model | bankrupt_share | pr_auc | pr_auc_over_share | roc_auc | normalised_pr_auc |
 |---|---|---|---|---|---|
-| xgboost | 0.9988 | 0.0001 | 0.9999 | 0.0000 | training |
-| mlp | 0.9394 | 0.0046 | 0.9904 | 0.0006 | training |
+| 5year / xgboost | 0.0701 | 0.8411 | 12.0008 | 0.9644 | 0.8291 |
+| 5year / mlp | 0.0701 | 0.7415 | 10.5799 | 0.9298 | 0.7220 |
+| 4year / xgboost | 0.0530 | 0.7637 | 14.3987 | 0.9598 | 0.7504 |
+| 4year / mlp | 0.0530 | 0.6049 | 11.4046 | 0.8975 | 0.5827 |
+| 3year / xgboost | 0.0475 | 0.7341 | 15.4538 | 0.9667 | 0.7209 |
+| 3year / mlp | 0.0475 | 0.7692 | 16.1919 | 0.9506 | 0.7577 |
+| 2year / xgboost | 0.0397 | 0.7613 | 19.1948 | 0.9404 | 0.7515 |
+| 2year / mlp | 0.0397 | 0.7516 | 18.9498 | 0.9410 | 0.7413 |
+| 1year / xgboost | 0.0389 | 0.6831 | 17.5702 | 0.9519 | 0.6703 |
+| 1year / mlp | 0.0389 | 0.5698 | 14.6569 | 0.8630 | 0.5524 |
+
+## Appendix: five seed stability (out of fold; training fit as reference)
+
+|  | oof_pr_auc_mean | oof_pr_auc_std | oof_roc_auc_mean | oof_roc_auc_std | training_fit_pr_auc_mean | training_fit_pr_auc_std |
+|---|---|---|---|---|---|---|
+| xgboost | 0.7534 | 0.0017 | 0.9493 | 0.0004782 | 0.9988 | 0.0001384 |
+| mlp | 0.6604 | 0.0028 | 0.9220 | 0.0012 | 0.9394 | 0.0046 |
 
 ## Appendix: Platt calibration (out of fold)
 
@@ -128,3 +170,4 @@ Rank of each Altman input among the 64 ratios:
 - Figure 3: `results/figures/figure3_expected_cost_5year.png`
 - Figure 4: `results/figures/figure4_shap_drivers_5year.png`
 - Appendix reliability diagram: `results/figures/reliability_5year.png`
+- Appendix: `results/figures/appendix_correlation_5year.png`, `appendix_altman_by_class_5year.png`, `appendix_skew_5year.png`, `appendix_mlp_training_curves_5year.png`

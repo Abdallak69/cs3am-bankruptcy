@@ -110,6 +110,7 @@ def fake_run(tmp_path: Path) -> dict[str, Any]:
             metrics_dir / f"5year_{model}_stability.json",
             {**summary, "rows": "training"},
         )
+        write_json(metrics_dir / f"5year_{model}_oof_stability.json", summary)
     calibration = {"slope": 1.0, "intercept": -2.0, "oof_brier": 0.05}
     calibration["prevalence_brier"] = 0.06
     write_json(
@@ -125,11 +126,47 @@ def fake_run(tmp_path: Path) -> dict[str, Any]:
             metrics_dir / f"5year_{model}_shap.json",
             {"drivers": drivers, "altman_ranks": {"Attr3": 3, "Attr6": 6}},
         )
-    write_json(metrics_dir / "5year_xgboost_frozen.json", {"params": {}, "n_trees": 1})
+    write_json(
+        metrics_dir / "5year_xgboost_frozen.json",
+        {"params": {}, "n_trees": 3, "trees_kept_per_fold": [2, 3, 4]},
+    )
     write_json(
         metrics_dir / "5year_mlp_frozen.json",
-        {"params": {}, "scaler": "standard", "n_epochs": 1, "scaler_mean_pr_auc": {}},
+        {
+            "params": {},
+            "scaler": "standard",
+            "n_epochs": 3,
+            "best_epoch_per_fold": [2, 3, 4],
+            "scaler_mean_pr_auc": {},
+        },
     )
+    xgb_search = [
+        {
+            "config_id": i,
+            "params": {"class_weighting": i % 2 == 0, "max_depth": 3},
+            "mean_pr_auc": 0.5 + i / 100,
+            "std_pr_auc": 0.01,
+        }
+        for i in range(8)
+    ]
+    write_json(metrics_dir / "5year_xgboost_search.json", {"results": xgb_search})
+    rerun = [{**e, "mean_pr_auc": 0.6 - e["config_id"] / 100} for e in xgb_search]
+    write_json(metrics_dir / "5year_xgboost_search_rerun_mac.json", {"results": rerun})
+    mlp_search = [
+        {
+            "configuration": i,
+            "class_weighting": i % 2 == 0,
+            "n_layers": 1,
+            "width": 64,
+            "dropout": 0.1,
+            "learning_rate": 0.001,
+            "weight_decay": 0.0001,
+            "mean_pr_auc": 0.4 + i / 100,
+            "std_pr_auc": 0.02,
+        }
+        for i in range(6)
+    ]
+    write_json(metrics_dir / "5year_mlp_search.json", {"results": mlp_search})
     return {"config": config, "e1": e1, "h3": h3}
 
 
@@ -172,6 +209,8 @@ def test_run_results_writes_tables_figures_and_report_numbers(
     text = written[-1].read_text()
     assert "| xgboost |" in text and "H2" in text
     assert len(tables["shap_top10"]) == 10
+    assert len(tables["xgboost_top5"]) == 5 and len(tables["mlp_top5"]) == 5
+    assert "normalised_pr_auc_1year" in tables["h3"][0]
 
 
 def test_load_test_output_needs_the_test_run(tmp_path: Path) -> None:
@@ -180,3 +219,18 @@ def test_load_test_output_needs_the_test_run(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError, match="test run"):
         results.load_test_output(config)
+
+
+def test_normalised_pr_auc_maps_random_to_zero_and_perfect_to_one() -> None:
+    assert results.normalised_pr_auc(0.07, 0.07) == pytest.approx(0.0)
+    assert results.normalised_pr_auc(1.0, 0.04) == pytest.approx(1.0)
+
+
+def test_top_configurations_are_ranked_best_first(fake_run: dict[str, Any]) -> None:
+    table = results.top_configurations("xgboost", fake_run["config"], n=3)
+
+    assert list(table.index) == [7, 6, 5]
+    assert list(table["mean_pr_auc"]) == sorted(table["mean_pr_auc"], reverse=True)
+    summary = results.search_summary(fake_run["config"])
+    assert summary.loc["xgboost", "best_unweighted_pr_auc"] == pytest.approx(0.57)
+    assert summary.loc["xgboost", "iterations_max_over_folds"] == 4
