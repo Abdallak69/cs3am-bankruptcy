@@ -21,6 +21,11 @@ predictions looks better than it is. cross_fitted_probabilities therefore
 calibrates each fold with a calibrator fitted on the other folds of the same
 repeat, which gives an honest reliability diagram on training data.
 
+Run from the repository root after every scorer has saved its out of fold
+predictions, before the model freeze:
+
+    python -m src.calibrate          calibrate 5year, choose the thresholds
+
 Owner: Zack.
 
 Reference: Platt, J. C. (1999), Probabilistic outputs for support vector
@@ -28,7 +33,10 @@ machines and comparisons to regularized likelihood methods, Advances in
 Large Margin Classifiers, MIT Press, 61 to 74.
 """
 
+import argparse
 import json
+import logging
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -43,7 +51,20 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss
 
 from src.config import REPO_ROOT, load_config
-from src.evaluate import SCORERS, load_oof_predictions
+from src.evaluate import (
+    SCORERS,
+    load_oof_predictions,
+    oof_cost_thresholds,
+    oof_predictions_path,
+    thresholds_path,
+    write_metrics_json,
+)
+
+logger = logging.getLogger(__name__)
+
+# The file of the main experiment, the only one calibrated (plan Section 4:
+# E2 reports rank metrics only).
+MAIN_STEM: str = "5year"
 
 # Quantile bins hold equal numbers of rows. With about 7% bankrupt, equal
 # width bins above a probability of 0.3 would be nearly empty.
@@ -313,3 +334,84 @@ def save_figure(
     path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(path, dpi=FIGURE_DPI)
     return path
+
+
+def run_calibration(
+    stem: str = MAIN_STEM, config: dict[str, Any] | None = None
+) -> list[Path]:
+    """Calibrate all five scorers of one file and choose their cost thresholds.
+
+    Fits and saves the Platt calibrators (calibrate_all), writes their
+    summary to <stem>_calibration_summary.json, chooses each scorer's cost
+    thresholds from its calibrated out of fold probabilities
+    (evaluate.oof_cost_thresholds), and draws one reliability diagram of the
+    cross fitted out of fold probabilities of all five scorers. No test data
+    is read.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        The calibrator and thresholds files, the summary JSON and the
+        figure, in that order.
+
+    Raises:
+        FileNotFoundError: If any scorer's out of fold predictions are
+            missing; every missing file is named.
+    """
+    if config is None:
+        config = load_config()
+    missing = [
+        str(oof_predictions_path(stem, scorer, config))
+        for scorer in SCORERS
+        if not oof_predictions_path(stem, scorer, config).exists()
+    ]
+    if missing:
+        raise FileNotFoundError("calibration needs " + ", ".join(missing))
+
+    summary = calibrate_all(stem, config)
+    written = [calibrator_path(stem, scorer, config) for scorer in SCORERS]
+    for scorer in SCORERS:
+        oof_cost_thresholds(stem, scorer, config)
+        written.append(thresholds_path(stem, scorer, config))
+    written.append(write_metrics_json(summary, f"{stem}_calibration_summary", config))
+
+    curves = {}
+    for scorer in SCORERS:
+        predictions = load_oof_predictions(stem, scorer, config)
+        curves[scorer] = (
+            predictions["label"],
+            cross_fitted_probabilities(predictions),
+        )
+    figure = reliability_diagram(
+        curves, f"Reliability, {stem} out of fold (cross fitted Platt)"
+    )
+    written.append(save_figure(figure, f"reliability_{stem}", config))
+    plt.close(figure)
+    for scorer, entry in summary.items():
+        logger.info(
+            "%s %s: out of fold Brier %.4f (base rate %.4f)",
+            stem,
+            scorer,
+            entry["oof_brier"],
+            entry["prevalence_brier"],
+        )
+    return written
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Calibrate the main file and choose its cost thresholds.
+
+    Args:
+        argv: Command line arguments. Read from sys.argv if None.
+    """
+    parser = argparse.ArgumentParser(description="Platt calibration and thresholds.")
+    parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    for path in run_calibration(config=load_config()):
+        logger.info("wrote %s", path.relative_to(REPO_ROOT))
+
+
+if __name__ == "__main__":
+    main()
