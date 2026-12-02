@@ -25,6 +25,10 @@ commands, run from the repository root, like xgb_model.py:
     python -m src.mlp_model final    refit on the 5year training set, five seeds
     python -m src.mlp_model e2       refit the frozen configuration on the other
                                      four files, seed 42, no retuning
+    python -m src.mlp_model stability  the frozen configuration's out of fold
+                                     PR AUC on each of the five seeds
+    python -m src.mlp_model curves   training and validation curves of the
+                                     frozen configuration (appendix figure)
 
 The scaler after the preprocessor is StandardScaler by default. After the
 search, the winning configuration is also run with a QuantileTransformer to
@@ -60,11 +64,13 @@ from src.config import REPO_ROOT, load_config
 from src.evaluate import (
     cv_metrics,
     frozen_model_path,
+    oof_seed_stability,
     save_oof_predictions,
     write_metrics_json,
 )
 from src.load import FEATURES, LABEL
 from src.preprocess import make_preprocessor
+from src.figures import save_figure, training_curves_figure
 from src.split import inner_split, load_training_set
 
 logger = logging.getLogger(__name__)
@@ -194,6 +200,7 @@ def train_network(
     stop_x: np.ndarray | None = None,
     stop_y: np.ndarray | None = None,
     n_epochs: int | None = None,
+    history: list[dict[str, float]] | None = None,
 ) -> tuple[nn.Sequential, int]:
     """Train one network, with early stopping or for a fixed number of epochs.
 
@@ -211,6 +218,10 @@ def train_network(
         stop_x: Preprocessed and scaled early stopping rows, or None.
         stop_y: Their labels, or None.
         n_epochs: Epochs to train for when there are no early stopping rows.
+        history: If a list is given with early stopping rows, one entry per
+            epoch is appended: epoch, mean training loss, loss and PR AUC on
+            the early stopping rows. Recording uses no random numbers, so
+            the trained network is the same with or without it.
 
     Returns:
         The trained network and its best epoch, counted from 1 (n_epochs
@@ -245,15 +256,31 @@ def train_network(
     best_state: dict[str, torch.Tensor] = {}
     for epoch in range(1, max_epochs + 1):
         network.train()
+        batch_losses = []
         for features, labels in loader:
             optimiser.zero_grad()
             loss = loss_function(network(features).squeeze(1), labels)
             loss.backward()
             optimiser.step()
+            batch_losses.append(loss.item())
 
         if not early_stopping:
             continue
-        pr_auc = average_precision_score(stop_y, predict_logits(network, stop_x))
+        stop_logits = predict_logits(network, stop_x)
+        pr_auc = average_precision_score(stop_y, stop_logits)
+        if history is not None:
+            # torch.tensor copies, so read only arrays from pandas are safe.
+            stop_loss = loss_function(
+                torch.tensor(stop_logits), torch.tensor(stop_y, dtype=torch.float32)
+            )
+            history.append(
+                {
+                    "epoch": epoch,
+                    "train_loss": float(np.mean(batch_losses)),
+                    "stop_loss": float(stop_loss),
+                    "stop_pr_auc": float(pr_auc),
+                }
+            )
         if pr_auc > best_pr_auc:
             best_pr_auc, best_epoch = pr_auc, epoch
             best_state = {k: v.clone() for k, v in network.state_dict().items()}
@@ -333,6 +360,7 @@ def oof_mlp(
     params: MLPParams,
     config: dict[str, Any] | None = None,
     scaler: str = "standard",
+    seed: int | None = None,
 ) -> tuple[pd.DataFrame, list[int]]:
     """Make the out of fold predictions of one MLP configuration.
 
@@ -347,6 +375,9 @@ def oof_mlp(
         params: The configuration.
         config: Parsed project configuration. Read from config.yaml if None.
         scaler: One of SCALERS; StandardScaler by default.
+        seed: Seed of the network only; the folds, inner splits and the
+            QuantileTransformer always use the nominated seed. The nominated
+            seed if None.
 
     Returns:
         The out of fold predictions in PREDICTION_COLUMNS, scorer mlp, with
@@ -355,15 +386,17 @@ def oof_mlp(
     """
     if config is None:
         config = load_config()
-    seed = config["seeds"]["nominated"]
+    nominated = config["seeds"]["nominated"]
+    seed = nominated if seed is None else seed
     best_epochs: list[int] = []
 
     def fit_and_score(
         fit_x: pd.DataFrame, fit_y: pd.Series, score_x: pd.DataFrame
     ) -> np.ndarray:
+        """Train on the fold's fitting rows; return logits of its scored rows."""
         train_ids, stop_ids = inner_split(fit_x.assign(**{LABEL: fit_y}), config)
         transformer, fitted_scaler = fit_transformers(
-            preprocessor, fit_x.loc[train_ids], fit_y.loc[train_ids], scaler, seed
+            preprocessor, fit_x.loc[train_ids], fit_y.loc[train_ids], scaler, nominated
         )
         network, best_epoch = train_network(
             transform(transformer, fitted_scaler, fit_x.loc[train_ids]),
@@ -747,6 +780,68 @@ def fit_final(
     return paths
 
 
+def training_curves(
+    stem: str,
+    preprocessor: Preprocessor = make_preprocessor,
+    config: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Record and plot the training curves of the frozen configuration.
+
+    The training rows are split once with inner_split (85% to train on,
+    15% for early stopping), the preprocessor and frozen scaler are fitted
+    on the 85%, and the network trains with the nominated seed and early
+    stopping, recording the training loss and the loss and PR AUC on the
+    early stopping rows at every epoch. A diagnostic of training data only:
+    nothing frozen is changed.
+
+    Args:
+        stem: File name without extension, e.g. 5year.
+        preprocessor: Returns a new unfitted preprocessing transformer.
+        config: Parsed project configuration. Read from config.yaml if None.
+
+    Returns:
+        <stem>_mlp_training_curves.json in the metrics folder and the
+        appendix figure appendix_mlp_training_curves_<stem>.png.
+    """
+    if config is None:
+        config = load_config()
+    frozen = load_frozen(stem, config)
+    training = load_training_set(stem, config)
+    x, y = training[FEATURES], training[LABEL]
+    train_ids, stop_ids = inner_split(training, config)
+    seed = config["seeds"]["nominated"]
+    transformer, fitted_scaler = fit_transformers(
+        preprocessor, x.loc[train_ids], y.loc[train_ids], frozen["scaler"], seed
+    )
+    history: list[dict[str, float]] = []
+    _, best_epoch = train_network(
+        transform(transformer, fitted_scaler, x.loc[train_ids]),
+        y.loc[train_ids].to_numpy(),
+        MLPParams(**frozen["params"]),
+        seed,
+        config,
+        stop_x=transform(transformer, fitted_scaler, x.loc[stop_ids]),
+        stop_y=y.loc[stop_ids].to_numpy(),
+        history=history,
+    )
+    summary = {
+        "stem": stem,
+        "scaler": frozen["scaler"],
+        "best_epoch": best_epoch,
+        "frozen_n_epochs": frozen["n_epochs"],
+        "history": history,
+    }
+    paths = [write_metrics_json(summary, f"{stem}_mlp_training_curves", config)]
+    figure = training_curves_figure(
+        history,
+        best_epoch,
+        frozen["n_epochs"],
+        f"MLP training curves, {stem} training rows (85% train, 15% stopping)",
+    )
+    paths.append(save_figure(figure, f"appendix_mlp_training_curves_{stem}", config))
+    return paths
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Run one of the commands described in the module docstring.
 
@@ -754,7 +849,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         argv: Command line arguments. Read from sys.argv if None.
     """
     parser = argparse.ArgumentParser(description="PyTorch MLP, Model 2.")
-    parser.add_argument("command", choices=["search", "final", "e2"])
+    parser.add_argument(
+        "command", choices=["search", "final", "e2", "stability", "curves"]
+    )
     arguments = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -768,6 +865,24 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif arguments.command == "final":
         frozen = load_frozen(MAIN_STEM, config)
         fit_final(MAIN_STEM, frozen, config["seeds"]["models"], config=config)
+    elif arguments.command == "stability":
+        frozen = load_frozen(MAIN_STEM, config)
+        params = MLPParams(**frozen["params"])
+        oof_seed_stability(
+            MAIN_STEM,
+            SCORER,
+            lambda seed: oof_mlp(
+                MAIN_STEM,
+                make_preprocessor,
+                params,
+                config,
+                scaler=frozen["scaler"],
+                seed=seed,
+            )[0],
+            config,
+        )
+    elif arguments.command == "curves":
+        training_curves(MAIN_STEM, config=config)
     else:
         frozen = load_frozen(MAIN_STEM, config)
         for stem in config["raw_counts"]:

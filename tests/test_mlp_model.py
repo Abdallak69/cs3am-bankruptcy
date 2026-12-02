@@ -5,6 +5,7 @@ A median imputer stands in for the project preprocessor, which is not written
 yet, and the epoch limits are cut so the tests run in seconds."""
 
 import copy
+import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -281,3 +282,52 @@ def test_e2_refit_uses_the_frozen_epochs_on_each_files_own_training_rows(
     assert training[LABEL].equals(expected[LABEL])
     assert (n_epochs, scaler, seeds) == (3, "standard", [42])
     assert frozen_model_path("1year", "mlp", config).exists()
+
+
+def test_recording_history_leaves_the_network_unchanged() -> None:
+    x, y = small_problem()
+    stop_x, stop_y = small_problem(seed=1)
+    history: list[dict[str, float]] = []
+
+    plain, plain_best = mlp.train_network(x, y, PARAMS, 42, FAST, stop_x, stop_y)
+    recorded, recorded_best = mlp.train_network(
+        x, y, PARAMS, 42, FAST, stop_x, stop_y, history=history
+    )
+
+    assert plain_best == recorded_best
+    np.testing.assert_array_equal(
+        mlp.predict_logits(plain, x), mlp.predict_logits(recorded, x)
+    )
+    assert [entry["epoch"] for entry in history] == list(range(1, len(history) + 1))
+    best = max(history, key=lambda entry: entry["stop_pr_auc"])
+    assert best["epoch"] == recorded_best
+
+
+def test_oof_seed_changes_only_the_network(
+    oof_run: tuple[pd.DataFrame, list[int]],
+) -> None:
+    default, _ = oof_run
+    same, _ = mlp.oof_mlp(STEM, median_imputer, PARAMS, FAST, seed=42)
+    other, _ = mlp.oof_mlp(STEM, median_imputer, PARAMS, FAST, seed=43)
+
+    pd.testing.assert_frame_equal(default, same)
+    pd.testing.assert_frame_equal(
+        default.drop(columns="score"), other.drop(columns="score")
+    )
+    assert not np.array_equal(default["score"], other["score"])
+
+
+def test_training_curves_write_the_json_and_figure(tmp_path: Path) -> None:
+    config = tmp_config(tmp_path)
+    config["paths"]["results_dir"] = tmp_path.as_posix()
+    frozen = {"params": asdict(PARAMS), "n_epochs": 2, "scaler": "quantile"}
+    mlp.write_metrics_json(frozen, f"{STEM}_mlp_frozen", config)
+
+    json_path, figure_path = mlp.training_curves(STEM, median_imputer, config)
+
+    saved = json.loads(json_path.read_text())
+    assert saved["frozen_n_epochs"] == 2
+    assert 1 <= saved["best_epoch"] <= config["mlp"]["max_epochs"]
+    assert len(saved["history"]) >= saved["best_epoch"]
+    assert figure_path.name == f"appendix_mlp_training_curves_{STEM}.png"
+    assert figure_path.is_file()

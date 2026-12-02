@@ -13,7 +13,11 @@ alarm costs 1, so the expected cost per statement at a threshold t is
     (ratio * missed bankruptcies + false alarms) / statements.
 
 The thresholds are chosen on out of fold predictions, never on the scores
-being plotted, and passed in; flagging no firm is drawn for reference, as is flagging every firm.
+being plotted, and passed in; flagging no firm and flagging every firm are
+drawn for reference.
+
+training_curves_figure draws the MLP's training and early stopping curves
+for the appendix.
 
 This module only draws: it reads no data and fits nothing.
 
@@ -156,6 +160,40 @@ def cost_figure(
     axes.set_ylabel("Expected cost per statement (false alarms)")
     axes.set_title(title)
     axes.legend()
+    figure.tight_layout()
+    return figure
+
+
+def training_curves_figure(
+    history: list[dict[str, float]], best_epoch: int, n_epochs: int, title: str
+) -> Figure:
+    """Draw the MLP's training curves: losses and early stopping PR AUC by epoch.
+
+    Args:
+        history: One entry per epoch with epoch, train_loss, stop_loss and
+            stop_pr_auc, as recorded by mlp_model.train_network.
+        best_epoch: The epoch early stopping kept.
+        n_epochs: The frozen epoch count of the final refit (the median best
+            epoch over the cross validation folds).
+        title: Figure title.
+
+    Returns:
+        The figure, with the two epochs marked on both panels.
+    """
+    epochs = [entry["epoch"] for entry in history]
+    figure, (loss_axes, auc_axes) = plt.subplots(1, 2, figsize=(10, 4))
+    loss_axes.plot(epochs, [e["train_loss"] for e in history], label="Training")
+    loss_axes.plot(epochs, [e["stop_loss"] for e in history], label="Early stopping")
+    loss_axes.set_ylabel("Binary cross entropy")
+    auc_axes.plot(epochs, [e["stop_pr_auc"] for e in history], color="tab:green")
+    auc_axes.set_ylabel("PR AUC on early stopping rows")
+    for axes in (loss_axes, auc_axes):
+        axes.axvline(best_epoch, color="grey", linestyle="--", label="Best epoch")
+        axes.axvline(n_epochs, color="black", linestyle=":", label="Frozen epochs")
+        axes.set_xlabel("Epoch")
+    loss_axes.legend()
+    auc_axes.legend()
+    figure.suptitle(title)
     figure.tight_layout()
     return figure
 
