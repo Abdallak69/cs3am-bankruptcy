@@ -51,7 +51,7 @@ wrong, inconsistent or silent, and how each was settled.
 | XGBoost: search space, 40 configurations, tuned class weighting, early stopping 50 rounds, median refit, 5 seeds | `xgb_model.py`; frozen configuration in the 1 Dec row | Match |
 | MLP: BCEWithLogitsLoss, AdamW, tuned pos_weight, early stopping on inner split PR AUC, patience 20, 30 configurations, 5 seeds, search space as planned | `mlp_model.py`; frozen configuration in the MLP freeze row | Match |
 | Platt for every scorer on concatenated OOF predictions of all three repeats; thresholds on the same OOF predictions | `calibrate.py`, `evaluate.oof_cost_thresholds` | Match |
-| Seeds: headline, OOF, calibrators, thresholds and paired tests from seed 42; five seed mean and std of PR AUC as stability evidence | Seed 42 everywhere; stability measured on training rows | Changed (see B3) |
+| Seeds: headline, OOF, calibrators, thresholds and paired tests from seed 42; five seed mean and std of PR AUC as stability evidence | Seed 42 everywhere; stability as the out of fold spread over seeds 42 to 46 (training fit kept for reference) | Match (see B3) |
 | Metrics: PR AUC; ROC AUC; Brier with reliability diagrams; recall and precision at 5% FPR; expected cost at ratios 5, 10, 20, 50; DeLong for ROC AUC | All computed on the test set. Reliability diagram drawn from cross fitted OOF probabilities, not from the test set | Match, except see B7 |
 | SHAP on training data only, frozen models, compared with the Altman inputs | `explain.py`, run after the freeze | Match |
 | E1: all five scorers on 5year | `run_test` | Match |
@@ -86,8 +86,9 @@ wrong, inconsistent or silent, and how each was settled.
 | Figure 2: PR curves, five scorers, test set | `figure2_pr_curves_5year.png` | Match |
 | Figure 3: expected cost against cost ratio, OOF thresholds | `figure3_expected_cost_5year.png` | Match |
 | Figure 4: SHAP top 10, both models, against the Altman inputs | `figure4_shap_drivers_5year.png` | Match |
-| Appendix: the five Altman inputs by class after winsorising | No figure or table yet | **Not done** |
-| Appendix: MLP training and validation curves | Not produced; `train_network` does not record per epoch losses | **Not done** |
+| Appendix: the five Altman inputs by class after winsorising | `appendix_altman_by_class_5year.png` (2 Dec) | Match |
+| Appendix: MLP training and validation curves | `appendix_mlp_training_curves_5year.png` (2 Dec) | Match |
+| EDA notebook (plan Section 11): class balance, missingness, infinite values, distributions, correlation heatmap, Altman inputs by class; skew figures for the MLP scaler choice | All in `01_eda.ipynb`; distributions shown as skew before and after winsorising; heatmap and Altman figures added 2 Dec | Match |
 | Appendix: reliability diagrams for all five scorers | `reliability_5year.png` (OOF, cross fitted) | Match (see B7) |
 | Appendix: E2 horizon table, five seed stability table, search grids and metric tables | `REPORT_NUMBERS.md`, `results_tables.json`, `*_search.json`, `*_cv.json` | Match |
 
@@ -113,12 +114,11 @@ wrong, inconsistent or silent, and how each was settled.
 
 3. **Five seed stability: which data?** The plan asks for the five seed mean
    and standard deviation of PR AUC but says neither on which rows nor how
-   it fits with scoring the test set once with seed 42 models only.
-   Settled: training rows (2 Dec). Consequence the report must state: on
-   training rows XGBoost reaches PR AUC 0.999 for every seed, so the spread
-   shows how stable the fit is, not how stable performance on new data is. A
-   seed spread of OOF PR AUC would have been more informative and needed
-   five times the CV runs; it was not planned or run.
+   it fits with scoring the test set once with seed 42 models only. First
+   settled as training rows (2 Dec), where XGBoost reaches 0.999 for every
+   seed, which shows only the fit. Then measured out of fold, on the same
+   15 folds with only the model seed changing: XGBoost 0.7534 ± 0.0017, MLP
+   0.6604 ± 0.0028. The report uses the out of fold figures.
 
 4. **The H2 margin was justified by an interval width nobody could know yet
    (conflict 3).** The plan expected the interval of a PR AUC difference to
@@ -135,11 +135,14 @@ wrong, inconsistent or silent, and how each was settled.
    is no leakage, but the two models are not set up identically and the
    report should say so.
 
-6. **Environment (silent).** The plan assumed the pinned requirements would
-   run anywhere. On macOS torch and xgboost load two OpenMP runtimes, and any
-   process holding both hangs or crashes unless `OMP_NUM_THREADS=1`; and
-   XGBoost refits with the same seed differ between machines. Both are
-   documented (README, `docs/technical_reference.md` Section 13).
+6. **Environment and machine (silent).** The plan assumed the pinned
+   requirements would run anywhere and named one machine for the freeze. On
+   macOS torch and xgboost load two OpenMP runtimes, and any process holding
+   both hangs or crashes unless `OMP_NUM_THREADS=1`. And the XGBoost search
+   ran on a team member's Windows machine in an Anaconda environment, not
+   the pinned one: rerun on the nominated Mac it ranks the same top three in
+   a different order (configuration 38 by 0.0001 over the frozen 12). The
+   frozen choice stands and is disclosed (decision log, 2 Dec).
 
 7. **Reliability diagrams: OOF or test? (silent).** The plan lists "Brier
    score with reliability diagrams" among the metrics without saying on
@@ -176,7 +179,23 @@ wrong, inconsistent or silent, and how each was settled.
     existed, so the delay did not touch them. The report should state the
     dates.
 
-13. **Process slip on 2 Dec.** Commit 6d6002d, a decision log commit, also
+13. **The H3 supporting measure depends on prevalence (plan Sections 1 and
+    4).** PR AUC divided by the bankrupt share can reach 1 / share, 14.3 on
+    5year and 25.7 on 1year, so it is larger on 1year at equal ranking
+    quality. It points the opposite way to ROC AUC, raw PR AUC and the
+    normalised PR AUC, (PR AUC − share) / (1 − share), all of which favour
+    5year. The normalised value is now reported next to it; the H3 rule (ROC
+    AUC) is unchanged.
+
+14. **Report structure and cover page against the brief.** The brief
+    recommends a results and discussion subsection in each model section
+    (6.3) and marks results and discussion (5) separately from the
+    comparison across models (5); the plan puts all results in Section 8.
+    The brief's cover page also asks for the convenor's name and each
+    member's name and student number, which the plan's front page list
+    omits. Both are settled in the decision log (2 Dec).
+
+15. **Process slip on 2 Dec.** Commit 6d6002d, a decision log commit, also
     carried the first drafts of `02_models.ipynb` and `03_results.ipynb`
     (picked up by `git commit -a`). It was left as is, because rewriting it
     would change hashes already in the decision log.
@@ -185,8 +204,8 @@ wrong, inconsistent or silent, and how each was settled.
 
 - Cameron confirms the test run commit hash (10940b7) in the decision log.
 - The Thu 3 Dec morning clean rerun of `03_results.ipynb`.
-- Two appendix items not yet produced (A, Section 8): the Altman inputs by
-  class after winsorising, and the MLP training and validation curves. Both
-  can be made from training data only without touching the frozen models'
-  results; or cut by a decision log row.
-- Report, effort table, front page, references checked against DOIs, zip.
+- Report, signed effort table (brief template; unsigned means 0 for that
+  member), cover page as the brief lists it, references checked against
+  DOIs.
+- Build the zip with `scripts/make_submission.sh report.pdf` from a clean
+  tree.
